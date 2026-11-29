@@ -1,0 +1,7 @@
+{
+    "width": 5,
+    "height": 4,
+    "timeLimit": 60,
+    "rows": ["RGBRR","BRGB.","GR.R.","....."],
+    "buses": "BRGR"
+}

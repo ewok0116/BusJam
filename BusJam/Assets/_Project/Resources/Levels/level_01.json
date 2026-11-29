@@ -1,0 +1,11 @@
+{
+    "width": 4,
+    "height": 3,
+    "timeLimit": 45.0,
+    "rows": [
+        ".RBB",
+        "RBOO",
+        ".R.O"
+    ],
+    "buses": "RBO"
+}

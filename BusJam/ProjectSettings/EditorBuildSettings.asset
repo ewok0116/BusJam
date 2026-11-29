@@ -4,5 +4,11 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/_Project/Scenes/Game.unity
+    guid: e625d70ecbd8e7a4b8bace8aeb237ef1
+  - enabled: 1
+    path: Assets/_Project/Scenes/LevelEditor.unity
+    guid: 9ba178a04767fc04f839cc3bce5e9da1
   m_configObjects: {}

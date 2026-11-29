@@ -1,0 +1,7 @@
+{
+    "width": 5,
+    "height": 5,
+    "timeLimit": 60,
+    "rows": ["B...G","GRRB.",".B#GG","RGGBR","#RRBB"],
+    "buses": "GBRBGR"
+}
