@@ -39,6 +39,9 @@ namespace BusJam.Core.Logic
         public LevelTimer Timer { get; }
         public CommandHistory History { get; } = new CommandHistory();
 
+        /// <summary>Successful moves so far (drives move-based traits such as ice).</summary>
+        public int MovesMade { get; private set; }
+
         public SessionResult Result { get; private set; } = SessionResult.InProgress;
         public FailReason FailReason { get; private set; } = FailReason.None;
 
@@ -61,7 +64,8 @@ namespace BusJam.Core.Logic
                 char c = level.GetCell(x, y);
                 var pos = new GridPos(x, y);
                 if (c == LevelData.ObstacleCell) Grid.SetObstacle(pos);
-                else if (LevelData.IsPassenger(c)) Grid.PlacePassenger(pos, c, nextId++);
+                else if (LevelData.IsPassenger(c))
+                    Grid.PlacePassenger(pos, c, nextId++, PassengerTraits.ResolveOrNone(level.GetModifier(x, y)));
             }
 
             Timer.Ticked += remaining => Publish(new TimerTicked(remaining));
@@ -75,10 +79,25 @@ namespace BusJam.Core.Logic
         /// <summary>True if tapping this cell would do something.</summary>
         public bool CanMove(GridPos pos)
         {
-            return IsPlaying
-                   && Grid.InBounds(pos)
-                   && Grid.Get(pos).Kind == CellKind.Passenger
+            if (!IsPlaying || !Grid.InBounds(pos)) return false;
+            var cell = Grid.Get(pos);
+            return cell.Kind == CellKind.Passenger
+                   && !cell.Trait.IsFrozen(MovesMade)
                    && PathFinder.CanExit(pos);
+        }
+
+        /// <summary>True while the passenger's colour should be hidden (secret passengers).</summary>
+        public bool IsHidden(GridPos pos)
+        {
+            var cell = Grid.Get(pos);
+            return cell.Kind == CellKind.Passenger && cell.Trait.IsHidden(Grid.HasOpenNeighbour(pos));
+        }
+
+        /// <summary>Moves left before a frozen (iced) passenger can be tapped; 0 if free.</summary>
+        public int FrozenMovesLeft(GridPos pos)
+        {
+            var cell = Grid.Get(pos);
+            return cell.Kind == CellKind.Passenger ? cell.Trait.FrozenMovesLeft(MovesMade) : 0;
         }
 
         /// <summary>Public entry point for player input. Goes through the command history.</summary>
@@ -106,6 +125,7 @@ namespace BusJam.Core.Logic
         {
             if (!CanMove(pos)) return false;
 
+            MovesMade++;
             var cell = Grid.Get(pos);
 
             // Read the route before the grid changes (removing the passenger marks the BFS dirty).
@@ -115,10 +135,10 @@ namespace BusJam.Core.Logic
             Grid.RemovePassenger(pos);
             Publish(new PassengerExitedGrid(cell.PassengerId, cell.Color, path));
 
-            var passenger = new Passenger(cell.PassengerId, cell.Color);
+            var passenger = new Passenger(cell.PassengerId, cell.Color, cell.Trait);
             var bus = Buses.Current;
 
-            if (bus != null && bus.Color == passenger.Color && !bus.IsFull)
+            if (bus != null && bus.Accepts(passenger) && !bus.IsFull)
             {
                 Board(bus, passenger, -1);
             }
@@ -155,7 +175,7 @@ namespace BusJam.Core.Logic
 
                 Publish(new BusArrived(next.Index, next.Color));
 
-                foreach (int slot in Waiting.SlotsWithColor(next.Color))
+                foreach (int slot in Waiting.SlotsMatching(next.Accepts))
                 {
                     if (next.IsFull) break;
                     Board(next, Waiting.TakeAt(slot), slot);

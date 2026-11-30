@@ -24,6 +24,8 @@ namespace BusJam.Game.LevelEditor
         private const int MaxSize = 10;
         private const float PanelWidth = 340f;
         private const float MaxCellSize = 56f;
+        private const float MaxCellSizeLarge = 120f;
+        private const float MinSideGridWidth = 260f;
 
         [Tooltip("Same config asset the game uses (passenger colours).")]
         [SerializeField] private GameConfig config;
@@ -36,10 +38,14 @@ namespace BusJam.Game.LevelEditor
         private LevelData _level;
         private bool _dirty;
         private char _brush = 'R';
+        private bool _brushIsTrait;      // false: paints cells (colour / wall / empty); true: paints traits
+        private int _iceMoves = 3;
         private string _timeText = "60";
         private string _status = string.Empty;
         private ValidationResult _validation;
         private Vector2 _scroll;
+        private Vector2 _overlayScroll;
+        private bool _gridOpen;          // large grid panel over the whole screen
 
         private int _generatorColors = 3;
         private int _generatorObstacles = 2;
@@ -120,13 +126,52 @@ namespace BusJam.Game.LevelEditor
             float width = Screen.width / scale;
             float height = Screen.height / scale;
 
+            if (_gridOpen)
+            {
+                DrawGridPanel(width, height);
+                return;
+            }
+
             GUILayout.BeginArea(new Rect(10f, 10f, PanelWidth, height - 20f), GUI.skin.box);
             _scroll = GUILayout.BeginScrollView(_scroll);
             DrawPanel();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
 
-            DrawGrid(new Rect(PanelWidth + 30f, 20f, width - PanelWidth - 50f, height - 40f));
+            // Small preview next to the panel when there is room (landscape); the big grid opens as a panel.
+            float sideWidth = width - PanelWidth - 50f;
+            if (sideWidth >= MinSideGridWidth)
+                DrawGrid(new Rect(PanelWidth + 30f, 20f, sideWidth, height - 40f), MaxCellSize);
+        }
+
+        /// <summary>Full-screen grid panel: big cells, the brushes underneath and a Close button.</summary>
+        private void DrawGridPanel(float width, float height)
+        {
+            var frame = new Rect(10f, 10f, width - 20f, height - 20f);
+            GUI.Box(frame, GUIContent.none);
+
+            // Top bar
+            GUI.Label(new Rect(frame.x + 10f, frame.y + 8f, frame.width - 130f, 28f),
+                $"Level {_index + 1} grid{(_dirty ? "  (unsaved)" : "")}", _header);
+            if (GUI.Button(new Rect(frame.xMax - 110f, frame.y + 8f, 100f, 30f), "Close")) _gridOpen = false;
+
+            // Brushes at the bottom so the grid can be painted without closing the panel
+            const float toolsHeight = 230f;
+            var tools = new Rect(frame.x + 10f, frame.yMax - toolsHeight - 10f, frame.width - 20f, toolsHeight);
+            GUILayout.BeginArea(tools);
+            _overlayScroll = GUILayout.BeginScrollView(_overlayScroll);
+            DrawBrushes();
+            DrawTraitBrushes();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Save")) Save();
+            if (GUILayout.Button("Close")) _gridOpen = false;
+            GUILayout.EndHorizontal();
+            if (!string.IsNullOrEmpty(_status)) GUILayout.Label(_status);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+
+            var gridArea = new Rect(frame.x + 10f, frame.y + 44f, frame.width - 20f, tools.y - frame.y - 54f);
+            DrawGrid(gridArea, MaxCellSizeLarge);
         }
 
         private void DrawPanel()
@@ -166,12 +211,15 @@ namespace BusJam.Game.LevelEditor
             GUI.enabled = true;
             GUILayout.EndHorizontal();
 
+            if (GUILayout.Button("Open grid panel", GUILayout.Height(34))) _gridOpen = true;
+
             GUILayout.Space(8);
             DrawSizeControls();
             DrawTimeControls();
 
             GUILayout.Space(8);
             DrawBrushes();
+            DrawTraitBrushes();
 
             GUILayout.Space(8);
             DrawBusControls();
@@ -236,7 +284,7 @@ namespace BusJam.Game.LevelEditor
 
         private void DrawBrushes()
         {
-            GUILayout.Label("Brush (left click paints, right click erases)");
+            GUILayout.Label("Cell brush (left click paints, right click erases)");
             GUILayout.BeginHorizontal();
             BrushButton(LevelData.EmptyCell, "Empty", new Color(0.8f, 0.8f, 0.8f));
             BrushButton(LevelData.ObstacleCell, "Wall", new Color(0.35f, 0.35f, 0.4f));
@@ -260,9 +308,48 @@ namespace BusJam.Game.LevelEditor
         {
             var previous = GUI.backgroundColor;
             GUI.backgroundColor = color;
-            string text = _brush == code ? $"[{label}]" : label;
-            if (GUILayout.Button(text, GUILayout.Height(28))) _brush = code;
+            string text = !_brushIsTrait && _brush == code ? $"[{label}]" : label;
+            if (GUILayout.Button(text, GUILayout.Height(28)))
+            {
+                _brush = code;
+                _brushIsTrait = false;
+            }
             GUI.backgroundColor = previous;
+        }
+
+        /// <summary>Trait brushes paint the "modifiers" layer on passenger cells (see PassengerTraits).</summary>
+        private void DrawTraitBrushes()
+        {
+            GUILayout.Label("Passenger traits (paint on passengers)");
+            GUILayout.BeginHorizontal();
+            TraitButton(LevelData.NoModifier, "None");
+            TraitButton('?', "Secret ?");
+            TraitButton('R', "Reserved R");
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            char iceCode = (char)('0' + _iceMoves);
+            TraitButton(iceCode, $"Ice {_iceMoves}");
+            if (GUILayout.Button("-", GUILayout.Width(28)) && _iceMoves > 1) SelectIce(_iceMoves - 1);
+            if (GUILayout.Button("+", GUILayout.Width(28)) && _iceMoves < 9) SelectIce(_iceMoves + 1);
+            GUILayout.EndHorizontal();
+        }
+
+        private void SelectIce(int moves)
+        {
+            bool wasIce = _brushIsTrait && char.IsDigit(_brush);
+            _iceMoves = moves;
+            if (wasIce) _brush = (char)('0' + moves);
+        }
+
+        private void TraitButton(char code, string label)
+        {
+            string text = _brushIsTrait && _brush == code ? $"[{label}]" : label;
+            if (GUILayout.Button(text, GUILayout.Height(26)))
+            {
+                _brush = code;
+                _brushIsTrait = true;
+            }
         }
 
         private void DrawBusControls()
@@ -275,8 +362,11 @@ namespace BusJam.Game.LevelEditor
             for (int i = 0; i < _level.buses.Length; i++)
             {
                 var previous = GUI.backgroundColor;
-                GUI.backgroundColor = config.GetColor(_level.buses[i]);
-                if (GUILayout.Button(_level.buses[i].ToString(), GUILayout.Width(34), GUILayout.Height(24))) removeIndex = i;
+                char code = _level.buses[i];
+                BusTags.Parse(code, out char busColor, out char busTag);
+                GUI.backgroundColor = config.GetColor(busColor);
+                string busText = busTag == BusTags.Reserved ? $"{busColor}·R" : busColor.ToString();
+                if (GUILayout.Button(busText, GUILayout.Width(busTag == BusTags.Reserved ? 46 : 34), GUILayout.Height(24))) removeIndex = i;
                 GUI.backgroundColor = previous;
 
                 if (++column % 8 == 0)
@@ -296,13 +386,21 @@ namespace BusJam.Game.LevelEditor
             GUILayout.Label("(click a bus to remove it)");
 
             GUILayout.BeginHorizontal();
-            GUI.enabled = LevelData.IsPassenger(_brush);
+            GUI.enabled = !_brushIsTrait && LevelData.IsPassenger(_brush);
             if (GUILayout.Button($"Add {_brush} bus"))
             {
                 _level.buses += _brush;
                 MarkDirty();
             }
+            if (GUILayout.Button($"Add reserved {_brush}"))
+            {
+                _level.buses += BusTags.Encode(_brush, BusTags.Reserved);
+                MarkDirty();
+            }
             GUI.enabled = true;
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button("Auto from grid"))
             {
                 _level.buses = BuildBusesFromGrid(shuffle: false);
@@ -369,9 +467,9 @@ namespace BusJam.Game.LevelEditor
             GUILayout.EndHorizontal();
         }
 
-        private void DrawGrid(Rect area)
+        private void DrawGrid(Rect area, float maxCell)
         {
-            float cell = Mathf.Min(MaxCellSize, area.width / _level.width, (area.height - 40f) / _level.height);
+            float cell = Mathf.Min(maxCell, area.width / _level.width, (area.height - 40f) / _level.height);
             float gridWidth = cell * _level.width;
             var origin = new Vector2(area.x + (area.width - gridWidth) * 0.5f, area.y + 30f);
 
@@ -379,28 +477,46 @@ namespace BusJam.Game.LevelEditor
 
             var e = Event.current;
             for (int y = 0; y < _level.height; y++)
-            for (int x = 0; x < _level.width; x++)
-            {
-                var rect = new Rect(origin.x + x * cell + 1f, origin.y + y * cell + 1f, cell - 2f, cell - 2f);
-                char value = _level.GetCell(x, y);
-
-                var previous = GUI.color;
-                GUI.color = CellColor(value);
-                GUI.DrawTexture(rect, Texture2D.whiteTexture);
-                GUI.color = previous;
-                if (LevelData.IsPassenger(value)) GUI.Label(rect, value.ToString(), _cellLabel);
-
-                bool paintEvent = (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && rect.Contains(e.mousePosition);
-                if (!paintEvent) continue;
-
-                char target = e.button == 1 ? LevelData.EmptyCell : _brush;
-                if (target != value)
+                for (int x = 0; x < _level.width; x++)
                 {
-                    _level.SetCell(x, y, target);
-                    MarkDirty();
+                    var rect = new Rect(origin.x + x * cell + 1f, origin.y + y * cell + 1f, cell - 2f, cell - 2f);
+                    char value = _level.GetCell(x, y);
+
+                    var previous = GUI.color;
+                    GUI.color = CellColor(value);
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture);
+                    GUI.color = previous;
+                    char modifier = _level.GetModifier(x, y);
+                    if (LevelData.IsPassenger(value))
+                    {
+                        string text = modifier == LevelData.NoModifier ? value.ToString() : $"{value}{modifier}";
+                        GUI.Label(rect, text, _cellLabel);
+                    }
+
+                    bool paintEvent = (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && rect.Contains(e.mousePosition);
+                    if (!paintEvent) continue;
+
+                    if (_brushIsTrait)
+                    {
+                        // Traits only live on passengers; right click clears the trait.
+                        char targetTrait = e.button == 1 ? LevelData.NoModifier : _brush;
+                        if (LevelData.IsPassenger(value) && targetTrait != modifier)
+                        {
+                            _level.SetModifier(x, y, targetTrait);
+                            MarkDirty();
+                        }
+                    }
+                    else
+                    {
+                        char target = e.button == 1 ? LevelData.EmptyCell : _brush;
+                        if (target != value)
+                        {
+                            _level.SetCell(x, y, target);
+                            MarkDirty();
+                        }
+                    }
+                    e.Use();
                 }
-                e.Use();
-            }
         }
 
         private Color CellColor(char value)
@@ -454,7 +570,7 @@ namespace BusJam.Game.LevelEditor
 
         private string BuildBusesFromGrid(bool shuffle)
         {
-            var counts = _level.CountPassengersByColor();
+            var counts = _level.CountPassengersByBusKey();
             var buses = new List<char>();
             foreach (var pair in counts.OrderBy(p => p.Key))
             {

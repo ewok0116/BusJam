@@ -15,9 +15,10 @@ namespace BusJam.Core.Model
         public CellKind Kind;
         public char Color;
         public int PassengerId;
+        public IPassengerTrait Trait;
 
-        public static Cell Empty => new Cell { Kind = CellKind.Empty, PassengerId = -1 };
-        public static Cell Obstacle => new Cell { Kind = CellKind.Obstacle, PassengerId = -1 };
+        public static Cell Empty => new Cell { Kind = CellKind.Empty, PassengerId = -1, Trait = NoTrait.Instance };
+        public static Cell Obstacle => new Cell { Kind = CellKind.Obstacle, PassengerId = -1, Trait = NoTrait.Instance };
     }
 
     /// <summary>
@@ -58,9 +59,20 @@ namespace BusJam.Core.Model
             Replace(p, Cell.Obstacle);
         }
 
-        public void PlacePassenger(GridPos p, char color, int passengerId)
+        public void PlacePassenger(GridPos p, char color, int passengerId, IPassengerTrait trait = null)
         {
-            Replace(p, new Cell { Kind = CellKind.Passenger, Color = color, PassengerId = passengerId });
+            Replace(p, new Cell { Kind = CellKind.Passenger, Color = color, PassengerId = passengerId, Trait = trait ?? NoTrait.Instance });
+        }
+
+        /// <summary>True if any 4-neighbour is free, or the cell is on the exit row (open side).</summary>
+        public bool HasOpenNeighbour(GridPos p)
+        {
+            if (p.Y == 0) return true;
+            foreach (var dir in GridPos.Directions)
+            {
+                if (IsWalkable(p + dir)) return true;
+            }
+            return false;
         }
 
         public void RemovePassenger(GridPos p)

@@ -45,6 +45,11 @@ namespace BusJam.EditorTools
             if (current < 0.0001f) return 1f;
 
             float factor = target / current;
+            if (factor < 0.0001f || factor > 10000f)
+            {
+                UnityEngine.Debug.LogWarning($"[BusJam] Skipped fitting '{model.name}': measured size {current} looks wrong.");
+                return 1f;
+            }
             model.localScale *= factor;
 
             if (TryGetBounds(model, out bounds))

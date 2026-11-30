@@ -24,8 +24,20 @@ namespace BusJam.Game.Presentation.Views
         [Tooltip("Collider used for tap detection (on the root).")]
         [SerializeField] private Collider hitCollider;
 
+        [Header("Open / blocked look")]
+        [Tooltip("How much a passenger with a free path is lifted toward white (0 = own colour, 1 = white).")]
+        [Range(0f, 1f)][SerializeField] private float openBrighten = 0.15f;
+        [Tooltip("How much a blocked passenger is pulled toward black (0 = own colour, 1 = black).")]
+        [Range(0f, 1f)][SerializeField] private float blockedDarken = 0.65f;
+
+        private static readonly Color HiddenColor = new Color(0.22f, 0.22f, 0.26f);
+        private static readonly Color IceColor = new Color(0.72f, 0.90f, 1f);
+        private static readonly Color ReservedLabelColor = new Color(1f, 0.85f, 0.2f);
+
         private Color _baseColor;
         private Coroutine _shake;
+        private bool _reserved;
+        private BillboardLabel _label;
 
         public int PassengerId { get; private set; }
         public GridPos Cell { get; private set; }
@@ -33,18 +45,64 @@ namespace BusJam.Game.Presentation.Views
         private void Awake()
         {
             if (animator != null) animator.applyRootMotion = false; // movement is driven by code
+
+            // Trait marker floats above the head (height measured from the model).
+            float top = 0.9f;
+            if (tintRenderers != null && tintRenderers.Length > 0)
+            {
+                var bounds = tintRenderers[0].bounds;
+                foreach (var r in tintRenderers) if (r != null) bounds.Encapsulate(r.bounds);
+                top = bounds.max.y - transform.position.y;
+            }
+            _label = BillboardLabel.Create(transform, new Vector3(0f, top + 0.25f, 0f), 3.2f);
         }
 
-        public void Setup(int passengerId, GridPos cell, Color color, Vector3 groundPosition, bool interactable)
+        public void Setup(int passengerId, GridPos cell, Color color, Vector3 groundPosition, bool interactable, bool reserved = false)
         {
             PassengerId = passengerId;
             Cell = cell;
             _baseColor = color;
+            _reserved = reserved;
             transform.localRotation = Quaternion.identity;
             transform.position = groundPosition;
-            SetBlocked(false);
+            SetState(false, 0, false);
             SetInteractable(interactable);
             PlayState(IdleState);
+        }
+
+        /// <summary>
+        /// Visual state from the rules: secret passengers are dark with "?", iced ones are icy with the
+        /// moves left, reserved ones carry an "R", and blocked ones are drawn darker.
+        /// </summary>
+        public void SetState(bool hidden, int iceMovesLeft, bool blocked)
+        {
+            Color color;
+            string label;
+
+            if (hidden)
+            {
+                color = HiddenColor;
+                label = "?";
+            }
+            else if (iceMovesLeft > 0)
+            {
+                color = Color.Lerp(_baseColor, IceColor, 0.6f);
+                label = iceMovesLeft.ToString();
+            }
+            else
+            {
+                color = blocked
+                    ? Color.Lerp(_baseColor, Color.black, blockedDarken)
+                    : Color.Lerp(_baseColor, Color.white, openBrighten);
+                label = _reserved ? "R" : string.Empty;
+            }
+
+            ColorPainter.Paint(tintRenderers, color);
+            if (_label != null)
+            {
+                _label.SetText(label);
+                _label.SetColor(label == "R" ? ReservedLabelColor : Color.white);
+            }
         }
 
         public void SetInteractable(bool interactable)
@@ -53,11 +111,7 @@ namespace BusJam.Game.Presentation.Views
         }
 
         /// <summary>Passengers without a free path are drawn darker, like in the original game.</summary>
-        public void SetBlocked(bool blocked)
-        {
-            var color = blocked ? Color.Lerp(_baseColor, Color.black, 0.45f) : _baseColor;
-            ColorPainter.Paint(tintRenderers, color);
-        }
+        public void SetBlocked(bool blocked) => SetState(false, 0, blocked);
 
         public void SitDown(Transform seat)
         {

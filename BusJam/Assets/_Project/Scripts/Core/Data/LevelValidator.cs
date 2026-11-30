@@ -42,7 +42,18 @@ namespace BusJam.Core.Data
             }
             if (!result.IsValid) return result;
 
-            var passengers = level.CountPassengersByColor();
+            // Traits: known codes only, and only on passenger cells.
+            for (int y = 0; y < level.height; y++)
+            for (int x = 0; x < level.width; x++)
+            {
+                char m = level.GetModifier(x, y);
+                if (m == LevelData.NoModifier) continue;
+                if (!PassengerTraits.IsKnown(m)) result.Errors.Add($"Unknown modifier '{m}' at ({x},{y}).");
+                else if (!LevelData.IsPassenger(level.GetCell(x, y))) result.Warnings.Add($"Modifier '{m}' at ({x},{y}) is not on a passenger and is ignored.");
+            }
+
+            // Passengers per bus key ("R" regular red, "r" reserved red) must fill those buses exactly.
+            var passengers = level.CountPassengersByBusKey();
             var busCounts = new Dictionary<char, int>();
             foreach (char c in level.buses)
             {
@@ -52,20 +63,23 @@ namespace BusJam.Core.Data
 
             if (catalog != null)
             {
-                foreach (var c in passengers.Keys)
+                foreach (var c in level.CountPassengersByColor().Keys)
                     if (!catalog.Contains(c)) result.Errors.Add($"Unknown passenger color '{c}'.");
                 foreach (var c in busCounts.Keys)
-                    if (!catalog.Contains(c)) result.Errors.Add($"Unknown bus color '{c}'.");
+                {
+                    BusTags.Parse(c, out char color, out _);
+                    if (!catalog.Contains(color)) result.Errors.Add($"Unknown bus color '{color}'.");
+                }
             }
 
-            var allColors = new HashSet<char>(passengers.Keys);
-            allColors.UnionWith(busCounts.Keys);
-            foreach (char c in allColors)
+            var allKeys = new HashSet<char>(passengers.Keys);
+            allKeys.UnionWith(busCounts.Keys);
+            foreach (char key in allKeys)
             {
-                passengers.TryGetValue(c, out int p);
-                busCounts.TryGetValue(c, out int b);
+                passengers.TryGetValue(key, out int p);
+                busCounts.TryGetValue(key, out int b);
                 if (p != b * Bus.Capacity)
-                    result.Errors.Add($"Color '{c}': {p} passengers but {b} bus(es) need {b * Bus.Capacity}.");
+                    result.Errors.Add($"'{BusTags.Describe(key)}': {p} passengers but {b} bus(es) need {b * Bus.Capacity}.");
             }
 
             CheckObstacleReachability(level, result);

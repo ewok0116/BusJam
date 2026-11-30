@@ -26,7 +26,6 @@ namespace BusJam.Game.Bootstrap
         public CameraFitter CameraFitter { get; }
         public AnimationQueue Animations { get; }
         public InputHandler Input { get; }
-        public StartScreenView StartScreen { get; }
         public HudView Hud { get; }
         public EndScreenView EndScreen { get; }
 
@@ -41,7 +40,7 @@ namespace BusJam.Game.Bootstrap
 
         public GameContext(GameConfig config, EventBus events, LevelRepository levels, SaveSystem save,
             SceneLayout sceneLayout, BoardView board, CameraFitter cameraFitter, AnimationQueue animations,
-            InputHandler input, StartScreenView startScreen, HudView hud, EndScreenView endScreen)
+            InputHandler input, HudView hud, EndScreenView endScreen)
         {
             Config = config;
             Events = events;
@@ -52,7 +51,6 @@ namespace BusJam.Game.Bootstrap
             CameraFitter = cameraFitter;
             Animations = animations;
             Input = input;
-            StartScreen = startScreen;
             Hud = hud;
             EndScreen = endScreen;
         }

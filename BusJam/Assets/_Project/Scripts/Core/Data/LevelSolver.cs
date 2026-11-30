@@ -15,6 +15,11 @@ namespace BusJam.Core.Data
     ///
     /// Moves that match the current bus are explored first, which finds a solution fast
     /// on most levels. Worst case is exponential, so the search is capped.
+    ///
+    /// Traits: a passenger's "match key" is its colour plus the bus tag its trait needs (so reserved
+    /// passengers only match reserved buses). Ice is derived from the number of moves made, which
+    /// equals the number of passengers already removed, so it adds no extra state. Secret passengers
+    /// change only what the player sees, not the rules, so the solver ignores them.
     /// </summary>
     public static class LevelSolver
     {
@@ -45,6 +50,8 @@ namespace BusJam.Core.Data
             int w = level.width, h = level.height, n = w * h;
             var obstacle = new bool[n];
             var colorIndexOfCell = new int[n];
+            var iceOfCell = new int[n];
+            int totalPassengers = 0;
             var colorToIndex = new Dictionary<char, int>();
 
             int ColorIndex(char c)
@@ -66,8 +73,11 @@ namespace BusJam.Core.Data
                 obstacle[i] = c == LevelData.ObstacleCell;
                 if (LevelData.IsPassenger(c))
                 {
+                    var trait = PassengerTraits.ResolveOrNone(level.GetModifier(x, y));
                     start.Present[i] = true;
-                    colorIndexOfCell[i] = ColorIndex(c);
+                    colorIndexOfCell[i] = ColorIndex(BusTags.Encode(c, trait.BusTag));
+                    iceOfCell[i] = trait.FrozenMovesLeft(0);
+                    totalPassengers++;
                 }
             }
 
@@ -98,6 +108,9 @@ namespace BusJam.Core.Data
 
                 ComputeReachable(node.Present, obstacle, w, h, reach, queue);
                 CollectExitable(node.Present, reach, w, h, candidates);
+
+                int movesMade = totalPassengers - CountPresent(node.Present);
+                candidates.RemoveAll(cell => iceOfCell[cell] > movesMade);
 
                 // Push mismatching moves first so matching ones are popped (explored) first.
                 int currentColor = buses[node.BusIndex];
@@ -222,6 +235,13 @@ namespace BusJam.Core.Data
                     output.Add(i);
                 }
             }
+        }
+
+        private static int CountPresent(bool[] present)
+        {
+            int count = 0;
+            foreach (bool p in present) if (p) count++;
+            return count;
         }
 
         private static string Key(Node node)

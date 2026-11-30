@@ -48,6 +48,18 @@ namespace BusJam.Core.Model
             return passenger;
         }
 
+        /// <summary>Slot indices whose passenger satisfies <paramref name="match"/>, in slot order.</summary>
+        public List<int> SlotsMatching(Func<Passenger, bool> match)
+        {
+            var result = new List<int>();
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i] != null && match(_slots[i])) result.Add(i);
+            }
+
+            return result;
+        }
+
         /// <summary>Slot indices holding a passenger of the given color, in slot order.</summary>
         public List<int> SlotsWithColor(char color)
         {

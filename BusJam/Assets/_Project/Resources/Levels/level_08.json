@@ -1,0 +1,22 @@
+{
+    "width": 6,
+    "height": 6,
+    "timeLimit": 90,
+    "rows": [
+        ".R.Y..",
+        "BRBGGB",
+        "RGYB#R",
+        "#.R.Y.",
+        "GBYYGR",
+        "G#.YB."
+    ],
+    "modifiers": [
+        "...R..",
+        "..?.5.",
+        "..??..",
+        "......",
+        "..RR..",
+        "...3.."
+    ],
+    "buses": "YGyBGRRB"
+}

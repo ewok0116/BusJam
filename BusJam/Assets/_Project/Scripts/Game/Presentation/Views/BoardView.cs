@@ -88,13 +88,13 @@ namespace BusJam.Game.Presentation.Views
             foreach (var (pos, cell) in session.Grid.AllCells())
             {
                 if (cell.Kind == CellKind.Passenger)
-                    SpawnPassenger(cell.PassengerId, pos, cell.Color, _layout.CellToWorld(pos), true);
+                    SpawnPassenger(cell.PassengerId, pos, cell.Color, _layout.CellToWorld(pos), true, IsReserved(cell.Trait));
             }
 
             for (int i = 0; i < session.Waiting.Capacity; i++)
             {
                 var p = session.Waiting.Get(i);
-                if (p != null) SpawnPassenger(p.Id, default, p.Color, _layout.WaitingSlot(i), false);
+                if (p != null) SpawnPassenger(p.Id, default, p.Color, _layout.WaitingSlot(i), false, IsReserved(p.Trait));
             }
 
             BuildBuses();
@@ -191,17 +191,17 @@ namespace BusJam.Game.Presentation.Views
             var current = _session.Buses.Current;
             if (current == null) return;
 
-            var bus = SpawnBus(current.Index, current.Color, _layout.BusQueueSlot(0));
+            var bus = SpawnBus(current, _layout.BusQueueSlot(0));
             for (int seat = 0; seat < current.Occupied; seat++)
             {
                 // Passengers that boarded before a resume: recreate them directly in their seats.
-                var filler = SpawnPassenger(_fillerId--, default, current.Color, _layout.BusDoor, false, register: false);
+                var filler = SpawnPassenger(_fillerId--, default, current.Color, _layout.BusDoor, false, current.IsReserved, register: false);
                 bus.Seat(filler, seat);
             }
 
             int line = 1;
             foreach (var upcoming in _session.Buses.Upcoming)
-                SpawnBus(upcoming.Index, upcoming.Color, _layout.BusQueueSlot(line++));
+                SpawnBus(upcoming, _layout.BusQueueSlot(line++));
         }
 
         private void AddBoardPiece(Material material, Vector3 position, Vector3 scale)
@@ -222,21 +222,24 @@ namespace BusJam.Game.Presentation.Views
             return piece;
         }
 
-        private PassengerView SpawnPassenger(int id, GridPos cell, char color, Vector3 ground, bool interactable, bool register = true)
+        private PassengerView SpawnPassenger(int id, GridPos cell, char color, Vector3 ground, bool interactable,
+            bool reserved, bool register = true)
         {
             var view = _passengerPool.Get();
-            view.Setup(id, cell, _config.GetColor(color), ground, interactable);
+            view.Setup(id, cell, _config.GetColor(color), ground, interactable, reserved);
             if (register) _passengers[id] = view;
             return view;
         }
 
-        private BusView SpawnBus(int index, char color, Vector3 position)
+        private BusView SpawnBus(Bus model, Vector3 position)
         {
             var bus = _busPool.Get();
-            bus.Setup(index, _config.GetColor(color), position);
-            _buses[index] = bus;
+            bus.Setup(model.Index, _config.GetColor(model.Color), position, model.IsReserved);
+            _buses[model.Index] = bus;
             return bus;
         }
+
+        private static bool IsReserved(IPassengerTrait trait) => trait != null && trait.BusTag == BusTags.Reserved;
 
         private ObjectPool<GameObject> CreateGameObjectPool(System.Func<GameObject> create, int capacity)
         {
@@ -252,7 +255,10 @@ namespace BusJam.Game.Presentation.Views
 
         public void PlayInvalidTap(PassengerView view) => view.Shake();
 
-        /// <summary>Darkens passengers that currently have no free path (uses the cached BFS).</summary>
+        /// <summary>
+        /// Updates every passenger still on the grid from the rules: blocked (no free path or frozen),
+        /// hidden (secret) and ice moves left. Runs after each move; the BFS table is cached (dirty flag).
+        /// </summary>
         public void RefreshBlockedState()
         {
             if (_session == null) return;
@@ -260,7 +266,7 @@ namespace BusJam.Game.Presentation.Views
             {
                 if (cell.Kind != CellKind.Passenger) continue;
                 if (_passengers.TryGetValue(cell.PassengerId, out var view))
-                    view.SetBlocked(!_session.PathFinder.CanExit(pos));
+                    view.SetState(_session.IsHidden(pos), _session.FrozenMovesLeft(pos), !_session.CanMove(pos));
             }
         }
 

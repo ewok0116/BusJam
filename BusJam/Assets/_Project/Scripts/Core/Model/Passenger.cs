@@ -5,11 +5,13 @@ namespace BusJam.Core.Model
     {
         public int Id { get; }
         public char Color { get; }
+        public IPassengerTrait Trait { get; }
 
-        public Passenger(int id, char color)
+        public Passenger(int id, char color, IPassengerTrait trait = null)
         {
             Id = id;
             Color = color;
+            Trait = trait ?? NoTrait.Instance;
         }
     }
 }

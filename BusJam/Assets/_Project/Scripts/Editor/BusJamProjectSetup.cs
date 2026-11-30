@@ -12,6 +12,7 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -87,12 +88,7 @@ namespace BusJam.EditorTools
 
             BuildGameScene(config, slot, materials, rounded);
             BuildLevelEditorScene(config);
-
-            EditorBuildSettings.scenes = new[]
-            {
-                new EditorBuildSettingsScene(GameScenePath, true),
-                new EditorBuildSettingsScene(EditorScenePath, true)
-            };
+            ApplyBuildOrder();
 
             AssetDatabase.SaveAssets();
             EditorSceneManager.OpenScene(GameScenePath, OpenSceneMode.Single);
@@ -128,6 +124,49 @@ namespace BusJam.EditorTools
             if (!string.IsNullOrEmpty(openScene)) EditorSceneManager.OpenScene(openScene, OpenSceneMode.Single);
             Selection.activeObject = passenger;
             Debug.Log($"[BusJam] Passenger prefab rebuilt from '{model.name}'.");
+        }
+
+        [MenuItem("Bus Jam/Rebuild UI Only", priority = 2)]
+        public static void RebuildUiOnly()
+        {
+            if (!EnsureTextMeshPro()) return;
+            if (!File.Exists(GameScenePath))
+            {
+                EditorUtility.DisplayDialog("Bus Jam", "Game scene not found. Run Bus Jam > Setup Project first.", "OK");
+                return;
+            }
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+
+            var scene = EditorSceneManager.OpenScene(GameScenePath, OpenSceneMode.Single);
+            var bootstrapper = Object.FindObjectOfType<GameBootstrapper>();
+            if (bootstrapper == null)
+            {
+                EditorUtility.DisplayDialog("Bus Jam", "No GameBootstrapper in the Game scene. Run Bus Jam > Setup Project.", "OK");
+                return;
+            }
+
+            // Replace the UI instance only; prefabs, layout and environment stay untouched.
+            var oldUi = Object.FindObjectOfType<HudView>(true);
+            if (oldUi != null)
+            {
+                var canvas = oldUi.GetComponentInParent<Canvas>(true);
+                Object.DestroyImmediate(canvas != null ? canvas.gameObject : oldUi.gameObject);
+            }
+
+            var ui = BuildUi(CreateRoundedSprite());
+            EnsureEventSystem();
+            Set(bootstrapper, "hud", ui.GetComponentInChildren<HudView>(true));
+            Set(bootstrapper, "endScreen", ui.GetComponentInChildren<EndScreenView>(true));
+
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log("[BusJam] Game UI rebuilt (HUD + end screen). Prefabs and scene layout were not changed.");
+        }
+
+        /// <summary>Game first (the app opens there), then LevelEditor.</summary>
+        private static void ApplyBuildOrder()
+        {
+            var order = new[] { GameScenePath, EditorScenePath };
+            EditorBuildSettings.scenes = order.Where(File.Exists).Select(p => new EditorBuildSettingsScene(p, true)).ToArray();
         }
 
         // ------------------------------------------------------------------ prerequisites
@@ -197,13 +236,13 @@ namespace BusJam.EditorTools
                 var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
                 var pixels = new Color32[size * size];
                 for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = Mathf.Max(0f, Mathf.Max(radius - x - 0.5f, x + 0.5f - (size - radius)));
-                    float dy = Mathf.Max(0f, Mathf.Max(radius - y - 0.5f, y + 0.5f - (size - radius)));
-                    float d = Mathf.Sqrt(dx * dx + dy * dy);
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(radius - d + 0.5f) * 255f));
-                }
+                    for (int x = 0; x < size; x++)
+                    {
+                        float dx = Mathf.Max(0f, Mathf.Max(radius - x - 0.5f, x + 0.5f - (size - radius)));
+                        float dy = Mathf.Max(0f, Mathf.Max(radius - y - 0.5f, y + 0.5f - (size - radius)));
+                        float d = Mathf.Sqrt(dx * dx + dy * dy);
+                        pixels[y * size + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(radius - d + 0.5f) * 255f));
+                    }
                 texture.SetPixels32(pixels);
                 texture.Apply();
                 File.WriteAllBytes(path, texture.EncodeToPNG());
@@ -302,6 +341,15 @@ namespace BusJam.EditorTools
 
         private static PassengerView CreatePassengerPrefab(GameObject modelAsset)
         {
+            if (modelAsset != null)
+            {
+                // Reimport (loop flags) must happen BEFORE an instance exists, otherwise the
+                // instance and its Animator reference can be invalidated by the reimport.
+                string modelPath = AssetDatabase.GetAssetPath(modelAsset);
+                EnsureLoopingClips(modelPath);
+                modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            }
+
             var root = new GameObject("Passenger");
             GameObject model;
 
@@ -342,7 +390,6 @@ namespace BusJam.EditorTools
         private static Animator SetupAnimator(GameObject modelAsset, GameObject model, Animator animator)
         {
             string modelPath = AssetDatabase.GetAssetPath(modelAsset);
-            EnsureLoopingClips(modelPath);
             var clips = AssetDatabase.LoadAllAssetsAtPath(modelPath).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview__")).ToList();
 
@@ -460,6 +507,7 @@ namespace BusJam.EditorTools
         {
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{PrefabsDir}/{name}.prefab");
             Object.DestroyImmediate(root);
+            Debug.Log(prefab != null ? $"[BusJam] Prefab saved: {name}" : $"[BusJam] FAILED to save prefab: {name}");
             return prefab;
         }
 
@@ -625,8 +673,9 @@ namespace BusJam.EditorTools
             var input = systems.AddComponent<InputHandler>();
             Set(input, "inputCamera", camera);
 
-            // UI (saved as a prefab, instance in the scene).
+            // UI (saved as a prefab, instance in the scene). Buttons need an EventSystem.
             var ui = BuildUi(rounded);
+            EnsureEventSystem();
 
             Set(bootstrapper, "config", config);
             Set(bootstrapper, "sceneLayout", layout);
@@ -634,7 +683,6 @@ namespace BusJam.EditorTools
             Set(bootstrapper, "cameraFitter", cameraGo.GetComponent<CameraFitter>());
             Set(bootstrapper, "animationQueue", animations);
             Set(bootstrapper, "inputHandler", input);
-            Set(bootstrapper, "startScreen", ui.GetComponentInChildren<StartScreenView>(true));
             Set(bootstrapper, "hud", ui.GetComponentInChildren<HudView>(true));
             Set(bootstrapper, "endScreen", ui.GetComponentInChildren<EndScreenView>(true));
 
@@ -650,7 +698,7 @@ namespace BusJam.EditorTools
             var ink = new Color(0.16f, 0.22f, 0.38f);
             var dim = new Color(0.05f, 0.08f, 0.15f, 0.6f);
 
-            var canvasGo = new GameObject("GameUI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            var canvasGo = new GameObject("GameUI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.layer = LayerMask.NameToLayer("UI");
             var canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -659,15 +707,6 @@ namespace BusJam.EditorTools
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.matchWidthOrHeight = 0.5f;
-
-            // Start screen
-            var start = CreateScreen<StartScreenView>("StartScreen", canvasGo.transform);
-            Panel("Dim", start.transform, dim, null, Vector2.zero, Vector2.one);
-            Label("Title", start.transform, "BUS JAM", 150, new Color(1f, 0.85f, 0.2f), TextAlignmentOptions.Center, new Vector2(0f, 0.64f), new Vector2(1f, 0.78f));
-            Set(start, "levelLabel", Label("Level", start.transform, "Level 1", 80, Color.white, TextAlignmentOptions.Center, new Vector2(0f, 0.54f), new Vector2(1f, 0.62f)));
-            Set(start, "timeLabel", Label("Time", start.transform, "Time limit: 1:00", 56, Color.white, TextAlignmentOptions.Center, new Vector2(0f, 0.48f), new Vector2(1f, 0.54f)));
-            Set(start, "resumeLabel", Label("Resume", start.transform, "", 44, new Color(0.6f, 0.9f, 1f), TextAlignmentOptions.Center, new Vector2(0.05f, 0.43f), new Vector2(0.95f, 0.48f)));
-            Set(start, "hintLabel", Label("Hint", start.transform, "TAP TO START", 64, Color.white, TextAlignmentOptions.Center, new Vector2(0f, 0.22f), new Vector2(1f, 0.30f)));
 
             // HUD
             var hud = CreateScreen<HudView>("HUD", canvasGo.transform);
@@ -762,6 +801,12 @@ namespace BusJam.EditorTools
                 image.type = Image.Type.Sliced;
             }
             return image;
+        }
+
+        private static void EnsureEventSystem()
+        {
+            if (Object.FindObjectOfType<EventSystem>() != null) return;
+            new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
         }
 
         private static Image Badge(string name, Transform parent, Sprite rounded, Vector2 anchorMin, Vector2 anchorMax)

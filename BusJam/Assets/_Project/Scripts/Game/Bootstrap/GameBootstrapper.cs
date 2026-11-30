@@ -30,7 +30,6 @@ namespace BusJam.Game.Bootstrap
         [SerializeField] private InputHandler inputHandler;
 
         [Header("UI")]
-        [SerializeField] private StartScreenView startScreen;
         [SerializeField] private HudView hud;
         [SerializeField] private EndScreenView endScreen;
 
@@ -55,12 +54,11 @@ namespace BusJam.Game.Bootstrap
             inputHandler.Init(cameraFitter.Camera);
             var board = new BoardView(boardRoot, events, animationQueue, config, sceneLayout);
 
-            startScreen.Hide();
             hud.Hide();
             endScreen.Hide();
 
             _context = new GameContext(config, events, levels, save, sceneLayout, board, cameraFitter,
-                animationQueue, inputHandler, startScreen, hud, endScreen)
+                animationQueue, inputHandler, hud, endScreen)
             {
                 TestLevelIndex = LevelEditorBridge.ConsumeTestLevel()
             };
@@ -97,7 +95,7 @@ namespace BusJam.Game.Bootstrap
             else if (cameraFitter == null) missing = "Camera Fitter";
             else if (animationQueue == null) missing = "Animation Queue";
             else if (inputHandler == null) missing = "Input Handler";
-            else if (startScreen == null || hud == null || endScreen == null) missing = "UI screens";
+            else if (hud == null || endScreen == null) missing = "UI screens";
 
             if (missing == null) return true;
 

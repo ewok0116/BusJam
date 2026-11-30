@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6f56d40ae154afa458eaa9c6c614f0c8, type: 3}
+  m_Name: GameConfig
+  m_EditorClassIdentifier: 
+  passengerTypes:
+  - code: R
+    displayName: Red
+    color: {r: 0.9, g: 0.22, b: 0.21, a: 1}
+  - code: B
+    displayName: Blue
+    color: {r: 0.12, g: 0.53, b: 0.9, a: 1}
+  - code: G
+    displayName: Green
+    color: {r: 0.26, g: 0.63, b: 0.28, a: 1}
+  - code: Y
+    displayName: Yellow
+    color: {r: 0.99, g: 0.85, b: 0.21, a: 1}
+  - code: P
+    displayName: Purple
+    color: {r: 0.56, g: 0.14, b: 0.67, a: 1}
+  - code: O
+    displayName: Orange
+    color: {r: 0.98, g: 0.55, b: 0, a: 1}
+  passengerPrefab: {fileID: 7456520271872331978, guid: 919d967103c89df438804362ef151cae, type: 3}
+  busPrefab: {fileID: 6811456512415297904, guid: 94db1854c3aeb494b9ad74b55b826f5d, type: 3}
+  tilePrefab: {fileID: 878432492046943272, guid: c45d32edfc746264da7859a973b1e00d, type: 3}
+  obstaclePrefab: {fileID: 5493930990688860494, guid: b8a2007813648be48a145f8b93945f05, type: 3}
+  cellSize: 1
+  boardMaterial: {fileID: 2100000, guid: fa9513a3aea202441825af139f8d292b, type: 2}
+  frameMaterial: {fileID: 2100000, guid: 0343dd0c097ddb244925114935844880, type: 2}
+  boardPadding: 0.12
+  frameThickness: 0.22
+  boardPlateHeight: -0.14
+  walkSpeed: 9
+  busDriveTime: 0.45
+  busShiftTime: 0.35
+  cameraPitch: 68
+  cameraFieldOfView: 32
+  cameraPadding: 0.3
+  cameraTopOffset: 0.35

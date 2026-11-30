@@ -9,14 +9,24 @@ namespace BusJam.Core.Model
 
         public int Index { get; }
         public char Color { get; }
+
+        /// <summary><see cref="BusTags.Regular"/> or a special tag such as <see cref="BusTags.Reserved"/>.</summary>
+        public char Tag { get; }
+
         public int Occupied { get; private set; }
         public bool IsFull => Occupied >= Capacity;
+        public bool IsReserved => Tag == BusTags.Reserved;
 
-        public Bus(int index, char color)
+        public Bus(int index, char color, char tag = BusTags.Regular)
         {
             Index = index;
             Color = color;
+            Tag = tag;
         }
+
+        /// <summary>Single boarding rule: same colour and the tag the passenger's trait asks for.</summary>
+        public bool Accepts(Passenger passenger) =>
+            passenger.Color == Color && passenger.Trait.BusTag == Tag;
 
         /// <summary>Seats a passenger and returns the seat index.</summary>
         public int Board()
@@ -42,9 +52,10 @@ namespace BusJam.Core.Model
         public BusQueue(IEnumerable<char> colors)
         {
             int index = 0;
-            foreach (var color in colors)
+            foreach (var code in colors)
             {
-                _pending.Enqueue(new Bus(index++, color));
+                BusTags.Parse(code, out char color, out char tag);
+                _pending.Enqueue(new Bus(index++, color, tag));
             }
 
             TotalCount = index;
