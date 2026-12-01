@@ -321,10 +321,25 @@ namespace BusJam.Game.LevelEditor
         private void DrawTraitBrushes()
         {
             GUILayout.Label("Passenger traits (paint on passengers)");
+
+            // One button per registered trait, so a new trait shows up here without editing the editor.
+            // Ice has nine codes (1-9) and gets its own row with -/+.
+            int column = 0;
             GUILayout.BeginHorizontal();
             TraitButton(LevelData.NoModifier, "None");
-            TraitButton('?', "Secret ?");
-            TraitButton('R', "Reserved R");
+            column++;
+            foreach (var trait in PassengerTraits.All)
+            {
+                if (trait.Code == LevelData.NoModifier || trait is IceTrait) continue;
+                if (column == 3)
+                {
+                    GUILayout.EndHorizontal();
+                    GUILayout.BeginHorizontal();
+                    column = 0;
+                }
+                TraitButton(trait.Code, $"{trait.DisplayName} {trait.Code}");
+                column++;
+            }
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -477,46 +492,46 @@ namespace BusJam.Game.LevelEditor
 
             var e = Event.current;
             for (int y = 0; y < _level.height; y++)
-                for (int x = 0; x < _level.width; x++)
+            for (int x = 0; x < _level.width; x++)
+            {
+                var rect = new Rect(origin.x + x * cell + 1f, origin.y + y * cell + 1f, cell - 2f, cell - 2f);
+                char value = _level.GetCell(x, y);
+
+                var previous = GUI.color;
+                GUI.color = CellColor(value);
+                GUI.DrawTexture(rect, Texture2D.whiteTexture);
+                GUI.color = previous;
+                char modifier = _level.GetModifier(x, y);
+                if (LevelData.IsPassenger(value))
                 {
-                    var rect = new Rect(origin.x + x * cell + 1f, origin.y + y * cell + 1f, cell - 2f, cell - 2f);
-                    char value = _level.GetCell(x, y);
-
-                    var previous = GUI.color;
-                    GUI.color = CellColor(value);
-                    GUI.DrawTexture(rect, Texture2D.whiteTexture);
-                    GUI.color = previous;
-                    char modifier = _level.GetModifier(x, y);
-                    if (LevelData.IsPassenger(value))
-                    {
-                        string text = modifier == LevelData.NoModifier ? value.ToString() : $"{value}{modifier}";
-                        GUI.Label(rect, text, _cellLabel);
-                    }
-
-                    bool paintEvent = (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && rect.Contains(e.mousePosition);
-                    if (!paintEvent) continue;
-
-                    if (_brushIsTrait)
-                    {
-                        // Traits only live on passengers; right click clears the trait.
-                        char targetTrait = e.button == 1 ? LevelData.NoModifier : _brush;
-                        if (LevelData.IsPassenger(value) && targetTrait != modifier)
-                        {
-                            _level.SetModifier(x, y, targetTrait);
-                            MarkDirty();
-                        }
-                    }
-                    else
-                    {
-                        char target = e.button == 1 ? LevelData.EmptyCell : _brush;
-                        if (target != value)
-                        {
-                            _level.SetCell(x, y, target);
-                            MarkDirty();
-                        }
-                    }
-                    e.Use();
+                    string text = modifier == LevelData.NoModifier ? value.ToString() : $"{value}{modifier}";
+                    GUI.Label(rect, text, _cellLabel);
                 }
+
+                bool paintEvent = (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && rect.Contains(e.mousePosition);
+                if (!paintEvent) continue;
+
+                if (_brushIsTrait)
+                {
+                    // Traits only live on passengers; right click clears the trait.
+                    char targetTrait = e.button == 1 ? LevelData.NoModifier : _brush;
+                    if (LevelData.IsPassenger(value) && targetTrait != modifier)
+                    {
+                        _level.SetModifier(x, y, targetTrait);
+                        MarkDirty();
+                    }
+                }
+                else
+                {
+                    char target = e.button == 1 ? LevelData.EmptyCell : _brush;
+                    if (target != value)
+                    {
+                        _level.SetCell(x, y, target);
+                        MarkDirty();
+                    }
+                }
+                e.Use();
+            }
         }
 
         private Color CellColor(char value)
@@ -570,11 +585,29 @@ namespace BusJam.Game.LevelEditor
 
         private string BuildBusesFromGrid(bool shuffle)
         {
+            // Tagged passengers get tagged buses of their colour (as many as the bus kind's kept seats need);
+            // the remaining buses of that colour are regular.
             var counts = _level.CountPassengersByBusKey();
+            var totalByColor = new Dictionary<char, int>();
+            var taggedBusesByColor = new Dictionary<char, int>();
             var buses = new List<char>();
             foreach (var pair in counts.OrderBy(p => p.Key))
             {
-                for (int i = 0; i < pair.Value / Bus.Capacity; i++) buses.Add(pair.Key);
+                BusTags.Parse(pair.Key, out char color, out char tag);
+                totalByColor.TryGetValue(color, out int total);
+                totalByColor[color] = total + pair.Value;
+                if (tag == BusTags.Regular) continue;
+
+                int taggedBuses = pair.Value / Mathf.Max(1, BusKinds.Resolve(tag).KeptSeats); // the kind decides
+                for (int i = 0; i < taggedBuses; i++) buses.Add(pair.Key);
+                taggedBusesByColor.TryGetValue(color, out int t);
+                taggedBusesByColor[color] = t + taggedBuses;
+            }
+            foreach (var pair in totalByColor.OrderBy(p => p.Key))
+            {
+                taggedBusesByColor.TryGetValue(pair.Key, out int tagged);
+                int regular = pair.Value / Bus.Capacity - tagged;
+                for (int i = 0; i < regular; i++) buses.Add(pair.Key);
             }
 
             var result = new string(buses.ToArray());

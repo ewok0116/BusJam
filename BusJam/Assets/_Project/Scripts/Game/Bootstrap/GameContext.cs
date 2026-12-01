@@ -26,8 +26,18 @@ namespace BusJam.Game.Bootstrap
         public CameraFitter CameraFitter { get; }
         public AnimationQueue Animations { get; }
         public InputHandler Input { get; }
+        public StartScreenView StartScreen { get; }
         public HudView Hud { get; }
         public EndScreenView EndScreen { get; }
+
+        /// <summary>Optional settings panel (null if the scene has none).</summary>
+        public SettingsView Settings { get; set; }
+
+        /// <summary>True while the settings panel is open: the timer and taps stop.</summary>
+        public bool Paused { get; set; }
+
+        /// <summary>Optional booster bar under the board (null if the scene has none).</summary>
+        public Boosters.BoosterBarView Boosters { get; set; }
 
         public GameSession Session { get; private set; }
         public int LevelIndex { get; private set; }
@@ -40,7 +50,7 @@ namespace BusJam.Game.Bootstrap
 
         public GameContext(GameConfig config, EventBus events, LevelRepository levels, SaveSystem save,
             SceneLayout sceneLayout, BoardView board, CameraFitter cameraFitter, AnimationQueue animations,
-            InputHandler input, HudView hud, EndScreenView endScreen)
+            InputHandler input, StartScreenView startScreen, HudView hud, EndScreenView endScreen)
         {
             Config = config;
             Events = events;
@@ -51,6 +61,7 @@ namespace BusJam.Game.Bootstrap
             CameraFitter = cameraFitter;
             Animations = animations;
             Input = input;
+            StartScreen = startScreen;
             Hud = hud;
             EndScreen = endScreen;
         }
@@ -78,7 +89,9 @@ namespace BusJam.Game.Bootstrap
             }
 
             Board.Build(Session);
-            CameraFitter.Fit(Board.ContentBounds, Config.cameraPitch, Config.cameraFieldOfView,
+            var framed = Board.ContentBounds;
+            framed.Encapsulate(new Vector3(framed.center.x, 0f, framed.min.z - Config.cameraBottomReserve));
+            CameraFitter.Fit(framed, Config.cameraPitch, Config.cameraFieldOfView,
                 Config.cameraPadding, Config.cameraTopOffset);
         }
 

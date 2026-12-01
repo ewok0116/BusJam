@@ -16,8 +16,9 @@ namespace BusJam.Core.Data
     /// Moves that match the current bus are explored first, which finds a solution fast
     /// on most levels. Worst case is exponential, so the search is capped.
     ///
-    /// Traits: a passenger's "match key" is its colour plus the bus tag its trait needs (so reserved
-    /// passengers only match reserved buses). Ice is derived from the number of moves made, which
+    /// Traits and bus kinds: a passenger's "match key" is its colour plus the bus tag its trait asks for.
+    /// Who may sit where is decided by the bus kind (<see cref="IBusKind.CanSeat"/>), the same rule
+    /// GameSession uses, so the solver never re-implements bus rules. Ice is derived from the number of moves made, which
     /// equals the number of passengers already removed, so it adds no extra state. Secret passengers
     /// change only what the player sees, not the rules, so the solver ignores them.
     /// </summary>
@@ -35,7 +36,7 @@ namespace BusJam.Core.Data
         {
             public bool[] Present;
             public int BusIndex;
-            public int Seated;
+            public BusSeats Seats;
             public int[] Waiting;
             public int WaitingTotal;
             public Node Parent;
@@ -81,11 +82,33 @@ namespace BusJam.Core.Data
                 }
             }
 
-            var buses = new int[level.buses.Length];
-            for (int i = 0; i < buses.Length; i++) buses[i] = ColorIndex(level.buses[i]);
+            int busCount = level.buses.Length;
+            foreach (char code in level.buses)
+            {
+                BusTags.Parse(code, out char color, out _);
+                ColorIndex(color);
+                ColorIndex(code);
+            }
+
+            // Colour and tag of every match key, then the keys each bus may take passengers from.
+            var keyColor = new char[colorToIndex.Count];
+            var keyTag = new char[colorToIndex.Count];
+            foreach (var pair in colorToIndex)
+            {
+                BusTags.Parse(pair.Key, out keyColor[pair.Value], out keyTag[pair.Value]);
+            }
+
+            var buses = new BusSpec[busCount];
+            for (int i = 0; i < busCount; i++)
+            {
+                var kind = BusKinds.FromCode(level.buses[i], out char color);
+                var keys = new List<int>();
+                for (int k = 0; k < keyColor.Length; k++) if (keyColor[k] == color) keys.Add(k);
+                buses[i] = new BusSpec { Color = color, Kind = kind, Keys = keys.ToArray() };
+            }
             start.Waiting = new int[colorToIndex.Count];
 
-            if (buses.Length == 0) return result;
+            if (busCount == 0) return result;
 
             var visited = new HashSet<string>();
             var stack = new Stack<Node>();
@@ -113,17 +136,18 @@ namespace BusJam.Core.Data
                 candidates.RemoveAll(cell => iceOfCell[cell] > movesMade);
 
                 // Push mismatching moves first so matching ones are popped (explored) first.
-                int currentColor = buses[node.BusIndex];
+                var current = buses[node.BusIndex];
+                var seats = node.Seats;
                 candidates.Sort((a, b) =>
                 {
-                    bool am = colorIndexOfCell[a] == currentColor;
-                    bool bm = colorIndexOfCell[b] == currentColor;
+                    bool am = current.CanSeat(seats, colorIndexOfCell[a], keyColor, keyTag);
+                    bool bm = current.CanSeat(seats, colorIndexOfCell[b], keyColor, keyTag);
                     return am == bm ? 0 : (am ? 1 : -1);
                 });
 
                 foreach (int cell in candidates)
                 {
-                    var child = Apply(node, cell, colorIndexOfCell[cell], buses, waitingCapacity, out bool won, out bool dead);
+                    var child = Apply(node, cell, colorIndexOfCell[cell], buses, keyColor, keyTag, waitingCapacity, out bool won, out bool dead);
                     if (dead) continue;
                     if (won)
                     {
@@ -139,7 +163,18 @@ namespace BusJam.Core.Data
             return result;
         }
 
-        private static Node Apply(Node from, int cell, int color, int[] buses, int capacity, out bool won, out bool dead)
+        private struct BusSpec
+        {
+            public char Color;
+            public IBusKind Kind;
+            public int[] Keys;   // match keys of this bus's colour (regular and tagged)
+
+            public bool CanSeat(BusSeats seats, int key, char[] keyColor, char[] keyTag) =>
+                keyColor[key] == Color && Kind.CanSeat(seats, keyTag[key]);
+        }
+
+        private static Node Apply(Node from, int cell, int key, BusSpec[] buses, char[] keyColor, char[] keyTag,
+            int capacity, out bool won, out bool dead)
         {
             won = false;
             dead = false;
@@ -148,7 +183,7 @@ namespace BusJam.Core.Data
             {
                 Present = (bool[])from.Present.Clone(),
                 BusIndex = from.BusIndex,
-                Seated = from.Seated,
+                Seats = from.Seats,
                 Waiting = (int[])from.Waiting.Clone(),
                 WaitingTotal = from.WaitingTotal,
                 Parent = from,
@@ -156,32 +191,44 @@ namespace BusJam.Core.Data
             };
             node.Present[cell] = false;
 
-            if (buses[node.BusIndex] == color && node.Seated < Bus.Capacity)
+            var bus = buses[node.BusIndex];
+            if (bus.CanSeat(node.Seats, key, keyColor, keyTag))
             {
-                node.Seated++;
+                node.Seats = bus.Kind.Seat(node.Seats, keyTag[key]);
             }
             else
             {
-                node.Waiting[color]++;
+                node.Waiting[key]++;
                 node.WaitingTotal++;
             }
 
-            // Same cascade as GameSession.ResolveFullBuses.
-            while (node.Seated >= Bus.Capacity)
+            // Same cascade as GameSession.ResolveFullBuses: a full bus leaves, the next one takes every
+            // waiting passenger its kind can seat. Counts per key are enough because each key has its own seats.
+            while (node.Seats.IsFull)
             {
                 node.BusIndex++;
-                node.Seated = 0;
+                node.Seats = default;
                 if (node.BusIndex >= buses.Length)
                 {
                     won = true;
                     return node;
                 }
 
-                int next = buses[node.BusIndex];
-                int take = System.Math.Min(node.Waiting[next], Bus.Capacity);
-                node.Waiting[next] -= take;
-                node.WaitingTotal -= take;
-                node.Seated = take;
+                var next = buses[node.BusIndex];
+                bool seated = true;
+                while (seated && !node.Seats.IsFull)
+                {
+                    seated = false;
+                    foreach (int k in next.Keys)
+                    {
+                        if (node.Waiting[k] == 0 || !next.Kind.CanSeat(node.Seats, keyTag[k])) continue;
+                        node.Seats = next.Kind.Seat(node.Seats, keyTag[k]);
+                        node.Waiting[k]--;
+                        node.WaitingTotal--;
+                        seated = true;
+                        if (node.Seats.IsFull) break;
+                    }
+                }
             }
 
             if (node.WaitingTotal >= capacity) dead = true;
@@ -248,7 +295,7 @@ namespace BusJam.Core.Data
         {
             var sb = new StringBuilder(node.Present.Length + 16);
             foreach (bool p in node.Present) sb.Append(p ? '1' : '0');
-            sb.Append('|').Append(node.BusIndex).Append('|').Append(node.Seated).Append('|');
+            sb.Append('|').Append(node.BusIndex).Append('|').Append(node.Seats.Regular).Append('/').Append(node.Seats.Kept).Append('|');
             foreach (int c in node.Waiting) sb.Append(c).Append(',');
             return sb.ToString();
         }

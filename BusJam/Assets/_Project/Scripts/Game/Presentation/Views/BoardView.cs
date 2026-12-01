@@ -6,6 +6,7 @@ using BusJam.Core.Logic;
 using BusJam.Core.Model;
 using BusJam.Game.Config;
 using BusJam.Game.Presentation.Animation;
+using BusJam.Game.Presentation;
 using UnityEngine;
 using UnityEngine.Pool;
 
@@ -36,6 +37,17 @@ namespace BusJam.Game.Presentation.Views
         private readonly List<GameObject> _tiles = new List<GameObject>();
         private readonly List<GameObject> _obstacles = new List<GameObject>();
         private readonly List<GameObject> _boardPieces = new List<GameObject>();
+
+        // Animation tracks: each passenger has its own (so several can walk at once); the bus line has one.
+        // A boarding waits for its passenger and for the bus; a departure waits for everyone boarding that bus.
+        private readonly Dictionary<int, AnimationQueue.Step> _passengerTrack = new Dictionary<int, AnimationQueue.Step>();
+        private readonly Dictionary<int, List<AnimationQueue.Step>> _boardings = new Dictionary<int, List<AnimationQueue.Step>>();
+        private AnimationQueue.Step _busTrack;
+
+        // Waiting slots as seen on screen: who stands in (or is walking to) each slot. A slot stays taken
+        // until its passenger walks off to a bus, even if the rules already let that passenger board.
+        // Passengers whose bus is still pulling in also take a slot (left-most free one) while they wait.
+        private readonly Dictionary<int, int> _slotOf = new Dictionary<int, int>();
 
         private GameSession _session;
         private LevelLayout _layout;
@@ -88,13 +100,15 @@ namespace BusJam.Game.Presentation.Views
             foreach (var (pos, cell) in session.Grid.AllCells())
             {
                 if (cell.Kind == CellKind.Passenger)
-                    SpawnPassenger(cell.PassengerId, pos, cell.Color, _layout.CellToWorld(pos), true, IsReserved(cell.Trait));
+                    SpawnPassenger(cell.PassengerId, pos, cell.Color, _layout.CellToWorld(pos), true, MarkerOf(cell.Trait));
             }
 
             for (int i = 0; i < session.Waiting.Capacity; i++)
             {
                 var p = session.Waiting.Get(i);
-                if (p != null) SpawnPassenger(p.Id, default, p.Color, _layout.WaitingSlot(i), false, IsReserved(p.Trait));
+                if (p == null) continue;
+                SpawnPassenger(p.Id, default, p.Color, _layout.WaitingSlot(i), false, MarkerOf(p.Trait));
+                _slotOf[p.Id] = i;
             }
 
             BuildBuses();
@@ -106,6 +120,10 @@ namespace BusJam.Game.Presentation.Views
         {
             Unsubscribe();
             _animations.Clear();
+            _passengerTrack.Clear();
+            _boardings.Clear();
+            _busTrack = null;
+            _slotOf.Clear();
 
             foreach (var bus in _buses.Values)
             {
@@ -192,10 +210,13 @@ namespace BusJam.Game.Presentation.Views
             if (current == null) return;
 
             var bus = SpawnBus(current, _layout.BusQueueSlot(0));
+            bus.SetIdling(true);
             for (int seat = 0; seat < current.Occupied; seat++)
             {
                 // Passengers that boarded before a resume: recreate them directly in their seats.
-                var filler = SpawnPassenger(_fillerId--, default, current.Color, _layout.BusDoor, false, current.IsReserved, register: false);
+                // Kept seats were taken by passengers with the bus's tag; show that trait's look on them.
+                var trait = seat < current.Seats.Kept ? PassengerTraits.FindByBusTag(current.Kind.Tag) : null;
+                var filler = SpawnPassenger(_fillerId--, default, current.Color, _layout.BusDoor, false, MarkerOf(trait), register: false);
                 bus.Seat(filler, seat);
             }
 
@@ -223,10 +244,10 @@ namespace BusJam.Game.Presentation.Views
         }
 
         private PassengerView SpawnPassenger(int id, GridPos cell, char color, Vector3 ground, bool interactable,
-            bool reserved, bool register = true)
+            MarkerVisual marker, bool register = true)
         {
             var view = _passengerPool.Get();
-            view.Setup(id, cell, _config.GetColor(color), ground, interactable, reserved);
+            view.Setup(id, cell, _config.GetColor(color), ground, interactable, marker);
             if (register) _passengers[id] = view;
             return view;
         }
@@ -234,12 +255,12 @@ namespace BusJam.Game.Presentation.Views
         private BusView SpawnBus(Bus model, Vector3 position)
         {
             var bus = _busPool.Get();
-            bus.Setup(model.Index, _config.GetColor(model.Color), position, model.IsReserved);
+            bus.Setup(model.Index, _config.GetColor(model.Color), position, _config.GetBusMarker(model.Kind.Tag));
             _buses[model.Index] = bus;
             return bus;
         }
 
-        private static bool IsReserved(IPassengerTrait trait) => trait != null && trait.BusTag == BusTags.Reserved;
+        private MarkerVisual MarkerOf(IPassengerTrait trait) => trait == null ? null : _config.GetPassengerMarker(trait.Code);
 
         private ObjectPool<GameObject> CreateGameObjectPool(System.Func<GameObject> create, int capacity)
         {
@@ -253,7 +274,11 @@ namespace BusJam.Game.Presentation.Views
 
         // ------------------------------------------------------------------ feedback
 
-        public void PlayInvalidTap(PassengerView view) => view.Shake();
+        public void PlayInvalidTap(PassengerView view)
+        {
+            view.Shake();
+            _events.Publish(new PassengerTapRejected());
+        }
 
         /// <summary>
         /// Updates every passenger still on the grid from the rules: blocked (no free path or frozen),
@@ -277,6 +302,7 @@ namespace BusJam.Game.Presentation.Views
             if (_subscribed) return;
             _events.Subscribe<PassengerExitedGrid>(OnPassengerExited);
             _events.Subscribe<PassengerMovedToWaiting>(OnPassengerMovedToWaiting);
+            _events.Subscribe<PassengerReturnedToGrid>(OnPassengerReturned);
             _events.Subscribe<PassengerBoardedBus>(OnPassengerBoarded);
             _events.Subscribe<BusDeparted>(OnBusDeparted);
             _events.Subscribe<BusArrived>(OnBusArrived);
@@ -288,13 +314,25 @@ namespace BusJam.Game.Presentation.Views
             if (!_subscribed) return;
             _events.Unsubscribe<PassengerExitedGrid>(OnPassengerExited);
             _events.Unsubscribe<PassengerMovedToWaiting>(OnPassengerMovedToWaiting);
+            _events.Unsubscribe<PassengerReturnedToGrid>(OnPassengerReturned);
             _events.Unsubscribe<PassengerBoardedBus>(OnPassengerBoarded);
             _events.Unsubscribe<BusDeparted>(OnBusDeparted);
             _events.Unsubscribe<BusArrived>(OnBusArrived);
             _subscribed = false;
         }
 
-        private float CurrentSpeed() => _config.walkSpeed * _animations.SpeedMultiplier;
+        private float CurrentSpeed() => _config.walkSpeed;
+
+        /// <summary>Runs a passenger's next animation after its previous one (and any extra dependencies).</summary>
+        private AnimationQueue.Step RunForPassenger(int passengerId, System.Func<IEnumerator> animation, params AnimationQueue.Step[] alsoAfter)
+        {
+            _passengerTrack.TryGetValue(passengerId, out var previous);
+            var after = new List<AnimationQueue.Step> { previous };
+            after.AddRange(alsoAfter);
+            var step = _animations.Run(animation, after.ToArray());
+            _passengerTrack[passengerId] = step;
+            return step;
+        }
 
         private void OnPassengerExited(PassengerExitedGrid e)
         {
@@ -306,52 +344,155 @@ namespace BusJam.Game.Presentation.Views
             for (int i = 1; i < e.Path.Count; i++) points.Add(_layout.CellToWorld(e.Path[i]));
             points.Add(_layout.ExitPoint(e.Path[e.Path.Count - 1]));
 
-            _animations.Enqueue(() => view.MoveAlong(points, CurrentSpeed));
+            RunForPassenger(e.PassengerId, () => view.MoveAlong(points, CurrentSpeed));
+            RefreshBlockedState();
+        }
+
+        /// <summary>Undo: walks from the waiting slot to the exit row and back along its route to its cell.</summary>
+        private void OnPassengerReturned(PassengerReturnedToGrid e)
+        {
+            if (!_passengers.TryGetValue(e.PassengerId, out var view)) return;
+            _slotOf.Remove(e.PassengerId);
+
+            var path = e.PathToExit;
+            var points = new List<Vector3>();
+            if (path != null && path.Count > 0)
+            {
+                points.Add(_layout.ExitPoint(path[path.Count - 1]));
+                for (int i = path.Count - 1; i >= 0; i--) points.Add(_layout.CellToWorld(path[i]));
+            }
+            else points.Add(_layout.CellToWorld(e.Cell));
+
+            RunForPassenger(e.PassengerId, () => ReturnRoutine(view, points));
+            RefreshBlockedState();
+        }
+
+        private IEnumerator ReturnRoutine(PassengerView view, List<Vector3> points)
+        {
+            yield return view.MoveAlong(points, CurrentSpeed);
+            view.FaceForward();
+            view.SetInteractable(true);
             RefreshBlockedState();
         }
 
         private void OnPassengerMovedToWaiting(PassengerMovedToWaiting e)
         {
             if (!_passengers.TryGetValue(e.PassengerId, out var view)) return;
-            var target = new[] { _layout.WaitingSlot(e.Slot) };
-            _animations.Enqueue(() => view.MoveAlong(target, CurrentSpeed));
+            int slot = ClaimSlot(e.PassengerId);
+            var target = new[] { _layout.WaitingSlot(slot >= 0 ? slot : e.Slot) };
+            RunForPassenger(e.PassengerId, () => view.MoveAlong(target, CurrentSpeed));
         }
 
         private void OnPassengerBoarded(PassengerBoardedBus e)
         {
             if (!_passengers.TryGetValue(e.PassengerId, out var view)) return;
             if (!_buses.TryGetValue(e.BusIndex, out var bus)) return;
-            _animations.Enqueue(() => BoardRoutine(view, bus, e.Seat));
+            // The bus may still be pulling in: the passenger then heads for a waiting slot and turns to the
+            // door the moment the bus arrives (even halfway there).
+            var arrival = _busTrack;
+            if (!BusAtStop) ClaimSlot(e.PassengerId); // claimed now, so quick taps don't pick the same slot
+            var step = RunForPassenger(e.PassengerId, () => BoardRoutine(view, bus, e.Seat, arrival));
+            if (!_boardings.TryGetValue(e.BusIndex, out var list)) _boardings[e.BusIndex] = list = new List<AnimationQueue.Step>();
+            list.Add(step);
         }
 
-        private IEnumerator BoardRoutine(PassengerView view, BusView bus, int seat)
+        private IEnumerator BoardRoutine(PassengerView view, BusView bus, int seat, AnimationQueue.Step arrival)
         {
-            yield return view.MoveAlong(new[] { _layout.BusDoor }, CurrentSpeed);
+            bool BusReady() => arrival == null || arrival.Done;
+            int id = view.PassengerId;
+
+            if (BusReady() || !_slotOf.TryGetValue(id, out int slot))
+            {
+                _slotOf.Remove(id);
+                if (!BusReady())
+                {
+                    var here = view.transform.position; // no free slot (should not happen): wait where it is
+                    yield return view.Follow(() => BusReady() ? _layout.BusDoor : here, CurrentSpeed, BusReady);
+                }
+                else yield return view.MoveAlong(new[] { _layout.BusDoor }, CurrentSpeed);
+            }
+            else
+            {
+                // Wait in the slot (walking there if needed); the moment the bus pulls in, free the slot
+                // and head for the door, even halfway to the slot.
+                var holdAt = _layout.WaitingSlot(slot);
+                Vector3 Target()
+                {
+                    if (!BusReady()) return holdAt;
+                    _slotOf.Remove(id);
+                    return _layout.BusDoor;
+                }
+                yield return view.Follow(Target, CurrentSpeed, BusReady);
+                _slotOf.Remove(id);
+            }
+
             bus.Seat(view, seat);
+            _events.Publish(new PassengerSeated(bus.BusIndex, seat));
             _passengers.Remove(view.PassengerId);
+            _passengerTrack.Remove(view.PassengerId);
+        }
+
+        /// <summary>
+        /// Claims the left-most waiting slot nobody stands in or is walking to (or returns the one the
+        /// passenger already has). -1 if every slot is taken.
+        /// </summary>
+        private int ClaimSlot(int passengerId)
+        {
+            if (_slotOf.TryGetValue(passengerId, out int own)) return own;
+            for (int i = 0; i < _layout.WaitingSlotCount; i++)
+            {
+                if (_slotOf.ContainsValue(i)) continue;
+                _slotOf[passengerId] = i;
+                return i;
+            }
+            return -1;
+        }
+
+        private bool BusAtStop => _busTrack == null || _busTrack.Done;
+
+        /// <summary>
+        /// False while every waiting slot is visibly taken (including passengers who are only waiting for
+        /// their bus to pull in), unless the tapped passenger can board the bus already standing at the stop.
+        /// </summary>
+        public bool CanTakeTap(PassengerView view)
+        {
+            if (_slotOf.Count < _layout.WaitingSlotCount) return true;
+            var bus = _session?.Buses.Current;
+            if (!BusAtStop || bus == null) return false;
+            var cell = _session.Grid.Get(view.Cell);
+            return bus.Accepts(new Passenger(cell.PassengerId, cell.Color, cell.Trait));
         }
 
         private void OnBusDeparted(BusDeparted e)
         {
             if (!_buses.TryGetValue(e.BusIndex, out var bus)) return;
-            _animations.Enqueue(() => DepartRoutine(bus));
+            // Leaves only after everyone boarding it has sat down.
+            var after = new List<AnimationQueue.Step> { _busTrack };
+            if (_boardings.TryGetValue(e.BusIndex, out var boarding)) after.AddRange(boarding);
+            _boardings.Remove(e.BusIndex);
+            _busTrack = _animations.Run(() => DepartRoutine(bus), after.ToArray());
         }
 
         private IEnumerator DepartRoutine(BusView bus)
         {
-            yield return bus.DriveTo(_layout.BusDeparture, _config.busDriveTime / _animations.SpeedMultiplier);
+            _events.Publish(new BusDriveOffStarted(bus.BusIndex));
+            yield return bus.DriveTo(_layout.BusDeparture, _config.busDriveTime);
             foreach (var seated in bus.TakeSeated()) _passengerPool.Release(seated);
             _buses.Remove(bus.BusIndex);
             _busPool.Release(bus);
         }
 
-        private void OnBusArrived(BusArrived e) => _animations.Enqueue(ShiftBusLineRoutine);
+        private void OnBusArrived(BusArrived e) => _busTrack = _animations.Run(ShiftBusLineRoutine, _busTrack);
 
         private IEnumerator ShiftBusLineRoutine()
         {
             var line = _buses.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
             var starts = line.Select(b => b.transform.position).ToList();
-            float duration = _config.busShiftTime / _animations.SpeedMultiplier;
+            float duration = _config.busShiftTime;
+
+            // The bus moving into the stop is the one arriving: it puffs smoke on the way and bounces on arrival.
+            var arriving = line.Count > 0 && (starts[0] - _layout.BusQueueSlot(0)).sqrMagnitude > 0.0001f ? line[0] : null;
+            if (arriving != null) arriving.SetSmoke(true);
 
             for (float t = 0f; t < duration; t += Time.deltaTime)
             {
@@ -362,6 +503,13 @@ namespace BusJam.Game.Presentation.Views
             }
 
             for (int i = 0; i < line.Count; i++) line[i].transform.position = _layout.BusQueueSlot(i);
+
+            if (arriving != null)
+            {
+                _events.Publish(new BusPulledIn(arriving.BusIndex));
+                arriving.SetIdling(true); // engine keeps running while it waits
+                yield return arriving.ArrivalBounce();
+            }
         }
     }
 }

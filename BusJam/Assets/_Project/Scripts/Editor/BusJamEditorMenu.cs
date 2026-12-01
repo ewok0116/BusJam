@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace BusJam.EditorTools
 {
-    /// <summary>Convenience menu items. Project setup lives in <see cref="BusJamProjectSetup"/>.</summary>
+    /// <summary>Convenience menu items: open the scenes, reset the save.</summary>
     public static class BusJamEditorMenu
     {
         private const string SceneFolder = "Assets/_Project/Scenes";
@@ -31,7 +31,7 @@ namespace BusJam.EditorTools
         {
             if (!File.Exists(path))
             {
-                Debug.LogWarning($"[BusJam] {path} not found. Run Bus Jam > Setup Project first.");
+                Debug.LogWarning($"[BusJam] {path} not found.");
                 return;
             }
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())

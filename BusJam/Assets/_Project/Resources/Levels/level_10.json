@@ -1,0 +1,30 @@
+{
+    "width": 10,
+    "height": 10,
+    "timeLimit": 100.0,
+    "rows": [
+        "##OB##OO##",
+        "PR#P##OBOO",
+        "RGPGYPGPOB",
+        "#BOPBYPPB#",
+        "#OOY##GPP#",
+        "#PYB##BYP#",
+        "#GYGYYOBR#",
+        "BYRBG#BBRO",
+        "##OO##GG##",
+        "##RB##OB##"
+    ],
+    "modifiers": [
+        "......3...",
+        "...?......",
+        "...?..?.?.",
+        "...?..?...",
+        "........?.",
+        "........?.",
+        ".????????.",
+        "?????.????",
+        "..??..??..",
+        "..??..??.."
+    ],
+    "buses": "POOYORPYBPGPRBOOBGGBYB"
+}

@@ -10,29 +10,31 @@ namespace BusJam.Core.Model
         public int Index { get; }
         public char Color { get; }
 
-        /// <summary><see cref="BusTags.Regular"/> or a special tag such as <see cref="BusTags.Reserved"/>.</summary>
-        public char Tag { get; }
+        /// <summary>The seating rule (regular, reserved, ...). All bus-type logic lives there.</summary>
+        public IBusKind Kind { get; }
 
-        public int Occupied { get; private set; }
-        public bool IsFull => Occupied >= Capacity;
-        public bool IsReserved => Tag == BusTags.Reserved;
+        public BusSeats Seats { get; private set; }
+        public int Occupied => Seats.Taken;
+        public bool IsFull => Seats.IsFull;
 
-        public Bus(int index, char color, char tag = BusTags.Regular)
+        public Bus(int index, char color, IBusKind kind = null)
         {
             Index = index;
             Color = color;
-            Tag = tag;
+            Kind = kind ?? RegularBus.Instance;
         }
 
-        /// <summary>Single boarding rule: same colour and the tag the passenger's trait asks for.</summary>
+        /// <summary>Same colour, and the bus kind has a seat for what the passenger's trait asks for.</summary>
         public bool Accepts(Passenger passenger) =>
-            passenger.Color == Color && passenger.Trait.BusTag == Tag;
+            passenger.Color == Color && Kind.CanSeat(Seats, passenger.Trait.BusTag);
 
         /// <summary>Seats a passenger and returns the seat index.</summary>
-        public int Board()
+        public int Board(Passenger passenger)
         {
-            if (IsFull) throw new InvalidOperationException("Bus is full.");
-            return Occupied++;
+            if (!Accepts(passenger)) throw new InvalidOperationException("This passenger cannot board this bus.");
+            int seat = Seats.Taken;
+            Seats = Kind.Seat(Seats, passenger.Trait.BusTag);
+            return seat;
         }
     }
 
@@ -54,8 +56,8 @@ namespace BusJam.Core.Model
             int index = 0;
             foreach (var code in colors)
             {
-                BusTags.Parse(code, out char color, out char tag);
-                _pending.Enqueue(new Bus(index++, color, tag));
+                var kind = BusKinds.FromCode(code, out char color);
+                _pending.Enqueue(new Bus(index++, color, kind));
             }
 
             TotalCount = index;

@@ -55,7 +55,10 @@ namespace BusJam.Core.Model
         public override bool IsHidden(bool hasOpenNeighbour) => !hasOpenNeighbour;
     }
 
-    /// <summary>Reserved passenger: boards only buses flagged as reserved ("R").</summary>
+    /// <summary>
+    /// Reserved passenger: asks for the "R" tag, so it only takes a seat a reserved bus keeps for it.
+    /// How many such seats a bus has is the bus's rule (<see cref="ReservedBus"/>), not the passenger's.
+    /// </summary>
     public sealed class ReservedTrait : PassengerTrait
     {
         public override char Code => 'R';
@@ -106,37 +109,16 @@ namespace BusJam.Core.Model
         public static IPassengerTrait ResolveOrNone(char code) => Resolve(code) ?? NoTrait.Instance;
 
         public static bool IsKnown(char code) => Registry.ContainsKey(code);
-    }
 
-    /// <summary>
-    /// Bus flags. In the level file a bus is one character: upper case = regular bus of that colour,
-    /// lower case = reserved bus of that colour (e.g. "RbG": red, reserved blue, green).
-    /// </summary>
-    public static class BusTags
-    {
-        public const char Regular = '\0';
-        public const char Reserved = 'R';
+        /// <summary>Every registered trait (the level editor builds its brush buttons from this).</summary>
+        public static IEnumerable<IPassengerTrait> All => Registry.Values;
 
-        public static void Parse(char busCode, out char color, out char tag)
+        /// <summary>The trait that asks for a bus tag (e.g. the reserved trait for "R"); null if none.</summary>
+        public static IPassengerTrait FindByBusTag(char busTag)
         {
-            if (char.IsLower(busCode))
-            {
-                color = char.ToUpperInvariant(busCode);
-                tag = Reserved;
-            }
-            else
-            {
-                color = busCode;
-                tag = Regular;
-            }
-        }
-
-        public static char Encode(char color, char tag) => tag == Reserved ? char.ToLowerInvariant(color) : color;
-
-        public static string Describe(char busCode)
-        {
-            Parse(busCode, out char color, out char tag);
-            return tag == Reserved ? $"reserved {color}" : color.ToString();
+            if (busTag == BusTags.Regular) return null;
+            foreach (var trait in Registry.Values) if (trait.BusTag == busTag) return trait;
+            return null;
         }
     }
 }

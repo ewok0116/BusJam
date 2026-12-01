@@ -129,8 +129,8 @@ namespace BusJam.Core.Data
         }
 
         /// <summary>
-        /// Passengers per bus key: the bus character they need ("R" regular red, "r" reserved red).
-        /// Each key must equal 3 x the number of buses with that character.
+        /// Passengers per bus key: "R" regular red, "r" red with the reserved trait.
+        /// Each colour must fill its buses; each tagged passenger needs one kept seat on a tagged bus.
         /// </summary>
         public Dictionary<char, int> CountPassengersByBusKey()
         {

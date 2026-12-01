@@ -1,4 +1,6 @@
 using BusJam.Core.Events;
+using BusJam.Game.Audio;
+using BusJam.Game.Boosters;
 using BusJam.Game.Config;
 using BusJam.Game.LevelEditor;
 using BusJam.Game.Persistence;
@@ -30,8 +32,17 @@ namespace BusJam.Game.Bootstrap
         [SerializeField] private InputHandler inputHandler;
 
         [Header("UI")]
+        [SerializeField] private StartScreenView startScreen;
         [SerializeField] private HudView hud;
         [SerializeField] private EndScreenView endScreen;
+
+        [Header("Optional")]
+        [Tooltip("Settings panel (restart, back to start, sound). Leave empty if the scene has none.")]
+        [SerializeField] private SettingsView settings;
+        [Tooltip("Leave empty for no sound. It only listens to game events; nothing depends on it.")]
+        [SerializeField] private AudioManager audioManager;
+        [Tooltip("Leave empty for no booster bar.")]
+        [SerializeField] private BoosterBarView boosterBar;
 
         private GameContext _context;
         private GameFlow _flow;
@@ -46,7 +57,9 @@ namespace BusJam.Game.Bootstrap
 
             Application.targetFrameRate = 60;
 
+            SoundSettings.Apply();
             var events = new EventBus();
+            if (audioManager != null) audioManager.Bind(events);
             var levels = new LevelRepository();
             levels.Load();
             var save = new SaveSystem();
@@ -54,13 +67,22 @@ namespace BusJam.Game.Bootstrap
             inputHandler.Init(cameraFitter.Camera);
             var board = new BoardView(boardRoot, events, animationQueue, config, sceneLayout);
 
+            startScreen.Hide();
             hud.Hide();
+            endScreen.Init();
             endScreen.Hide();
+            if (settings != null)
+            {
+                settings.Init();
+                settings.Hide();
+            }
 
             _context = new GameContext(config, events, levels, save, sceneLayout, board, cameraFitter,
-                animationQueue, inputHandler, hud, endScreen)
+                animationQueue, inputHandler, startScreen, hud, endScreen)
             {
-                TestLevelIndex = LevelEditorBridge.ConsumeTestLevel()
+                TestLevelIndex = LevelEditorBridge.ConsumeTestLevel(),
+                Settings = settings,
+                Boosters = boosterBar
             };
             _flow = new GameFlow(_context);
         }
@@ -95,6 +117,7 @@ namespace BusJam.Game.Bootstrap
             else if (cameraFitter == null) missing = "Camera Fitter";
             else if (animationQueue == null) missing = "Animation Queue";
             else if (inputHandler == null) missing = "Input Handler";
+            else if (startScreen == null) missing = "Start Screen (a panel with a StartScreenView component)";
             else if (hud == null || endScreen == null) missing = "UI screens";
 
             if (missing == null) return true;

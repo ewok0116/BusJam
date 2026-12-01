@@ -20,6 +20,24 @@ namespace BusJam.Core.Logic
         }
     }
 
+    /// <summary>Undo: a passenger left its waiting slot and went back to its cell.</summary>
+    public readonly struct PassengerReturnedToGrid
+    {
+        public readonly int PassengerId;
+        public readonly int Slot;
+        public readonly GridPos Cell;
+        /// <summary>Route from the cell to the exit row (walk it backwards to return).</summary>
+        public readonly IReadOnlyList<GridPos> PathToExit;
+
+        public PassengerReturnedToGrid(int passengerId, int slot, GridPos cell, IReadOnlyList<GridPos> pathToExit)
+        {
+            PassengerId = passengerId;
+            Slot = slot;
+            Cell = cell;
+            PathToExit = pathToExit;
+        }
+    }
+
     public readonly struct PassengerMovedToWaiting
     {
         public readonly int PassengerId;

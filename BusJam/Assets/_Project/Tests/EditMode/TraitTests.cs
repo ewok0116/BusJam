@@ -24,28 +24,59 @@ namespace BusJam.Tests
         [Test]
         public void ReservedPassenger_BoardsOnlyReservedBus()
         {
-            // Bus order: regular red, then reserved red. The reserved passenger must wait for the second bus.
-            var session = new GameSession(Level("Rr", new[] { "RRRRRR" }, new[] { "R..RR." }), new EventBus());
+            // Bus order: regular red, then reserved red. The one "R" passenger must wait for the second bus.
+            var session = new GameSession(Level("Rr", new[] { "RRRRRR" }, new[] { "R....." }), new EventBus());
 
-            Assert.IsTrue(session.TryMove(new GridPos(0, 0)));            // reserved -> cannot ride regular bus
+            Assert.IsTrue(session.TryMove(new GridPos(0, 0)));            // "R" -> cannot ride the regular bus
             Assert.AreEqual(1, session.Waiting.Count);
             Assert.AreEqual(0, session.Buses.Current.Occupied);
 
             session.TryMove(new GridPos(1, 0));
             session.TryMove(new GridPos(2, 0));
-            session.TryMove(new GridPos(5, 0));                            // regular bus full -> reserved bus arrives
-            Assert.IsTrue(session.Buses.Current.IsReserved);
-            Assert.AreEqual(1, session.Buses.Current.Occupied, "Waiting reserved passenger boards on arrival.");
+            session.TryMove(new GridPos(3, 0));                            // regular bus full -> reserved bus arrives
+            Assert.IsTrue(session.Buses.Current.Kind is ReservedBus);
+            Assert.AreEqual(1, session.Buses.Current.Seats.Kept, "Waiting R passenger takes the kept seat on arrival.");
             Assert.AreEqual(0, session.Waiting.Count);
+
+            session.TryMove(new GridPos(4, 0));                            // regular passengers fill the other two seats
+            session.TryMove(new GridPos(5, 0));
+            Assert.AreEqual(SessionResult.Won, session.Result);
         }
 
         [Test]
-        public void RegularPassenger_DoesNotBoardReservedBus()
+        public void ReservedBus_KeepsOneSeatForTheReservedPassenger()
         {
-            var session = new GameSession(Level("rR", new[] { "RRRRRR" }, new[] { "...RRR" }), new EventBus());
-            session.TryMove(new GridPos(0, 0));
-            Assert.AreEqual(0, session.Buses.Current.Occupied);
+            // Reserved red first: two regular reds board, the third must wait because the last seat is kept.
+            var session = new GameSession(Level("rR", new[] { "RRRRRR" }, new[] { "R....." }), new EventBus());
+
+            session.TryMove(new GridPos(1, 0));
+            session.TryMove(new GridPos(2, 0));
+            Assert.AreEqual(2, session.Buses.Current.Seats.Regular);
+
+            session.TryMove(new GridPos(3, 0));
+            Assert.AreEqual(2, session.Buses.Current.Occupied, "The kept seat is not given to a regular passenger.");
             Assert.AreEqual(1, session.Waiting.Count);
+
+            session.TryMove(new GridPos(0, 0));                            // "R" takes its seat -> bus leaves
+            Assert.IsFalse(session.Buses.Current.Kind is ReservedBus);
+            Assert.AreEqual(1, session.Buses.Current.Occupied, "Waiting regular passenger boards the next bus.");
+        }
+
+        [Test]
+        public void ReservedBusKind_OwnsTheSeatingRule()
+        {
+            var kind = BusKinds.Resolve(BusTags.Reserved);
+            var seats = new BusSeats();
+
+            Assert.IsTrue(kind.CanSeat(seats, BusTags.Regular));
+            Assert.IsTrue(kind.CanSeat(seats, BusTags.Reserved));
+
+            seats = kind.Seat(seats, BusTags.Reserved);
+            Assert.IsFalse(kind.CanSeat(seats, BusTags.Reserved), "Only one kept seat.");
+
+            seats = kind.Seat(kind.Seat(seats, BusTags.Regular), BusTags.Regular);
+            Assert.IsTrue(seats.IsFull);
+            Assert.IsFalse(RegularBus.Instance.CanSeat(new BusSeats(), BusTags.Reserved), "Regular buses keep no seats.");
         }
 
         [Test]
@@ -80,11 +111,14 @@ namespace BusJam.Tests
         [Test]
         public void Validator_CountsReservedSeparately()
         {
-            var ok = Level("Rr", new[] { "RRRRRR" }, new[] { "...RRR" });
+            var ok = Level("Rr", new[] { "RRRRRR" }, new[] { "R....." });
             Assert.IsTrue(LevelValidator.Validate(ok).IsValid);
 
-            var wrong = Level("RR", new[] { "RRRRRR" }, new[] { "...RRR" });
-            Assert.IsFalse(LevelValidator.Validate(wrong).IsValid, "Reserved passengers need a reserved bus.");
+            var noReservedBus = Level("RR", new[] { "RRRRRR" }, new[] { "R....." });
+            Assert.IsFalse(LevelValidator.Validate(noReservedBus).IsValid, "An R passenger needs a reserved bus.");
+
+            var tooManyReserved = Level("Rr", new[] { "RRRRRR" }, new[] { "...RRR" });
+            Assert.IsFalse(LevelValidator.Validate(tooManyReserved).IsValid, "A reserved bus keeps one seat, not three.");
         }
 
         [Test]
@@ -97,10 +131,10 @@ namespace BusJam.Tests
         [Test]
         public void Solver_SolutionWithTraitsWinsInGameSession()
         {
-            // 6 blue, 3 regular red, 3 reserved red -> buses B, r, B, R. One secret, one iced (3 moves).
+            // 6 blue, 6 red (one of them "R") -> buses B, r, B, R. One secret, one iced (3 moves).
             var level = Level("BrBR",
                 new[] { "RBRB", "BRBR", "RBRB" },
-                new[] { "R...", "?.3R", "..R." });
+                new[] { "R...", "?.3.", "...." });
 
             Assert.IsTrue(LevelValidator.Validate(level).IsValid);
             var solution = LevelSolver.Solve(level);

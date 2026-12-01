@@ -52,7 +52,8 @@ namespace BusJam.Core.Data
                 else if (!LevelData.IsPassenger(level.GetCell(x, y))) result.Warnings.Add($"Modifier '{m}' at ({x},{y}) is not on a passenger and is ignored.");
             }
 
-            // Passengers per bus key ("R" regular red, "r" reserved red) must fill those buses exactly.
+            // Every colour fills its buses exactly (3 seats each), and tagged passengers ("R") fill exactly
+            // the seats their bus kind keeps for them (asked from the kind, not decided here).
             var passengers = level.CountPassengersByBusKey();
             var busCounts = new Dictionary<char, int>();
             foreach (char c in level.buses)
@@ -72,20 +73,54 @@ namespace BusJam.Core.Data
                 }
             }
 
-            var allKeys = new HashSet<char>(passengers.Keys);
-            allKeys.UnionWith(busCounts.Keys);
-            foreach (char key in allKeys)
+            var passengersByColor = new Dictionary<char, int>();
+            var busesByColor = new Dictionary<char, int>();
+            foreach (var pair in passengers)
             {
+                BusTags.Parse(pair.Key, out char color, out _);
+                passengersByColor.TryGetValue(color, out int n);
+                passengersByColor[color] = n + pair.Value;
+            }
+            foreach (var pair in busCounts)
+            {
+                BusTags.Parse(pair.Key, out char color, out _);
+                busesByColor.TryGetValue(color, out int n);
+                busesByColor[color] = n + pair.Value;
+            }
+
+            var colors = new HashSet<char>(passengersByColor.Keys);
+            colors.UnionWith(busesByColor.Keys);
+            foreach (char color in colors)
+            {
+                passengersByColor.TryGetValue(color, out int p);
+                busesByColor.TryGetValue(color, out int b);
+                if (p != b * Bus.Capacity)
+                    result.Errors.Add($"'{color}': {p} passengers but {b} bus(es) need {b * Bus.Capacity}.");
+            }
+
+            var taggedKeys = new HashSet<char>();
+            foreach (char key in passengers.Keys) if (IsTagged(key)) taggedKeys.Add(key);
+            foreach (char key in busCounts.Keys) if (IsTagged(key)) taggedKeys.Add(key);
+            foreach (char key in taggedKeys)
+            {
+                var kind = BusKinds.FromCode(key, out _);
                 passengers.TryGetValue(key, out int p);
                 busCounts.TryGetValue(key, out int b);
-                if (p != b * Bus.Capacity)
-                    result.Errors.Add($"'{BusTags.Describe(key)}': {p} passengers but {b} bus(es) need {b * Bus.Capacity}.");
+                int seats = b * kind.KeptSeats;
+                if (p != seats)
+                    result.Errors.Add($"'{BusTags.Describe(key)}': {p} tagged passenger(s) but {b} {BusTags.Describe(key)} bus(es) keep {seats} seat(s) for them.");
             }
 
             CheckObstacleReachability(level, result);
 
             if (level.timeLimit < 10f) result.Warnings.Add("Time limit under 10 seconds may be unfair.");
             return result;
+        }
+
+        private static bool IsTagged(char busKey)
+        {
+            BusTags.Parse(busKey, out _, out char tag);
+            return tag != BusTags.Regular;
         }
 
         private static void CheckObstacleReachability(LevelData level, ValidationResult result)

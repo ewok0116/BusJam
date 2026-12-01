@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using BusJam.Core.Model;
+using BusJam.Game.Config;
+using BusJam.Game.Presentation.Decorations;
 using UnityEngine;
 
 namespace BusJam.Game.Presentation.Views
@@ -16,6 +18,9 @@ namespace BusJam.Game.Presentation.Views
     {
         private static readonly int IdleState = Animator.StringToHash("Idle");
         private static readonly int WalkState = Animator.StringToHash("Walk");
+        private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
+        private static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
+        private static MaterialPropertyBlock _outlineBlock;
 
         [Tooltip("Renderers that take the passenger colour. The model should be white/light grey.")]
         [SerializeField] private Renderer[] tintRenderers;
@@ -24,20 +29,42 @@ namespace BusJam.Game.Presentation.Views
         [Tooltip("Collider used for tap detection (on the root).")]
         [SerializeField] private Collider hitCollider;
 
+        [Header("Look")]
+        [Tooltip("Body material. PassengerToon gives the bright cartoon look and supports the outline. Empty = keep the model's own material.")]
+        [SerializeField] private Material bodyMaterial;
+
+        [Header("Outline: passengers you can tap")]
+        [SerializeField] private bool outlineSelectable = true;
+        [SerializeField] private Color outlineColor = Color.black;
+        [Tooltip("Thickness on screen (0.006 = thin). Needs the PassengerToon material.")]
+        [Range(0f, 0.03f)] [SerializeField] private float outlineWidth = 0.006f;
+
+        [Header("Outline: all other passengers (blocked, waiting, on a bus)")]
+        [SerializeField] private Color otherOutlineColor = Color.black;
+        [Tooltip("0 = no outline.")]
+        [Range(0f, 0.03f)] [SerializeField] private float otherOutlineWidth = 0.003f;
+
         [Header("Open / blocked look")]
         [Tooltip("How much a passenger with a free path is lifted toward white (0 = own colour, 1 = white).")]
-        [Range(0f, 1f)][SerializeField] private float openBrighten = 0.15f;
+        [Range(0f, 1f)] [SerializeField] private float openBrighten = 0.15f;
         [Tooltip("How much a blocked passenger is pulled toward black (0 = own colour, 1 = black).")]
-        [Range(0f, 1f)][SerializeField] private float blockedDarken = 0.65f;
+        [Range(0f, 1f)] [SerializeField] private float blockedDarken = 0.65f;
 
-        private static readonly Color HiddenColor = new Color(0.22f, 0.22f, 0.26f);
-        private static readonly Color IceColor = new Color(0.72f, 0.90f, 1f);
-        private static readonly Color ReservedLabelColor = new Color(1f, 0.85f, 0.2f);
+        [Header("Head label (\"?\" on secret passengers)")]
+        [Tooltip("Height of the label above the top of the head.")]
+        [SerializeField] private float labelHeight = 0.08f;
+        [SerializeField] private float labelSize = 2.2f;
+
+        [Header("State looks (any trait that hides or freezes a passenger uses these)")]
+        [SerializeField] private Color hiddenColor = new Color(0.22f, 0.22f, 0.26f);
+        [SerializeField] private Color iceColor = new Color(0.72f, 0.90f, 1f);
+        [Range(0f, 1f)] [SerializeField] private float iceBlend = 0.6f;
 
         private Color _baseColor;
+        private bool _blocked;
+        private bool _interactable;
         private Coroutine _shake;
-        private bool _reserved;
-        private BillboardLabel _label;
+        private MarkerDisplay _marker;
 
         public int PassengerId { get; private set; }
         public GridPos Cell { get; private set; }
@@ -46,23 +73,41 @@ namespace BusJam.Game.Presentation.Views
         {
             if (animator != null) animator.applyRootMotion = false; // movement is driven by code
 
+            if (bodyMaterial != null && tintRenderers != null)
+            {
+                foreach (var r in tintRenderers)
+                {
+                    if (r == null) continue;
+                    var mats = r.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++) mats[i] = bodyMaterial;
+                    r.sharedMaterials = mats;
+                }
+            }
+
             // Trait marker floats above the head (height measured from the model).
             float top = 0.9f;
+            var body = new Bounds(new Vector3(0f, 0.45f, 0f), new Vector3(0.4f, 0.9f, 0.4f));
             if (tintRenderers != null && tintRenderers.Length > 0)
             {
                 var bounds = tintRenderers[0].bounds;
                 foreach (var r in tintRenderers) if (r != null) bounds.Encapsulate(r.bounds);
-                top = bounds.max.y - transform.position.y;
+                // Local units: labels and accessories are children of this (possibly scaled) root.
+                top = (bounds.max.y - transform.position.y) / Mathf.Max(0.0001f, transform.lossyScale.y);
+                var s = transform.lossyScale;
+                body = new Bounds(transform.InverseTransformPoint(bounds.center),
+                    new Vector3(bounds.size.x / Mathf.Max(0.0001f, s.x), bounds.size.y / Mathf.Max(0.0001f, s.y), bounds.size.z / Mathf.Max(0.0001f, s.z)));
             }
-            _label = BillboardLabel.Create(transform, new Vector3(0f, top + 0.25f, 0f), 3.2f);
+            var label = BillboardLabel.Create(transform, new Vector3(0f, top + labelHeight, 0f), labelSize);
+            _marker = new MarkerDisplay(transform, label, top, body);
         }
 
-        public void Setup(int passengerId, GridPos cell, Color color, Vector3 groundPosition, bool interactable, bool reserved = false)
+        /// <param name="marker">Look of the passenger's trait from GameConfig (null = regular passenger).</param>
+        public void Setup(int passengerId, GridPos cell, Color color, Vector3 groundPosition, bool interactable, MarkerVisual marker = null)
         {
             PassengerId = passengerId;
             Cell = cell;
             _baseColor = color;
-            _reserved = reserved;
+            _marker.Set(marker);
             transform.localRotation = Quaternion.identity;
             transform.position = groundPosition;
             SetState(false, 0, false);
@@ -71,43 +116,64 @@ namespace BusJam.Game.Presentation.Views
         }
 
         /// <summary>
-        /// Visual state from the rules: secret passengers are dark with "?", iced ones are icy with the
-        /// moves left, reserved ones carry an "R", and blocked ones are drawn darker.
+        /// Visual state from the rules. Hidden and frozen are generic states (any trait can cause them);
+        /// otherwise the trait's own marker from GameConfig is shown. Blocked passengers are darker.
         /// </summary>
         public void SetState(bool hidden, int iceMovesLeft, bool blocked)
         {
             Color color;
-            string label;
-
             if (hidden)
             {
-                color = HiddenColor;
-                label = "?";
+                color = hiddenColor;
+                _marker.ShowOverride("?", Color.white, showAccessory: false);
             }
             else if (iceMovesLeft > 0)
             {
-                color = Color.Lerp(_baseColor, IceColor, 0.6f);
-                label = iceMovesLeft.ToString();
+                color = Color.Lerp(_baseColor, iceColor, iceBlend);
+                string count = _marker.ShowsFrozenState ? string.Empty : iceMovesLeft.ToString();
+                _marker.ShowOverride(count, Color.white, showAccessory: true);
             }
             else
             {
                 color = blocked
                     ? Color.Lerp(_baseColor, Color.black, blockedDarken)
                     : Color.Lerp(_baseColor, Color.white, openBrighten);
-                label = _reserved ? "R" : string.Empty;
+                _marker.ShowOwn();
             }
 
             ColorPainter.Paint(tintRenderers, color);
-            if (_label != null)
+            var state = new PassengerVisualState(hidden, iceMovesLeft, blocked);
+            _marker.Apply(state); // trait looks with a decoration script (ice block, ...)
+            _blocked = blocked;
+            ApplyOutline();
+        }
+
+        /// <summary>Tappable passengers get the main outline; everyone else gets the "other" outline.</summary>
+        private void ApplyOutline()
+        {
+            if (tintRenderers == null) return;
+            bool tappable = outlineSelectable && _interactable && !_blocked;
+            float width = tappable ? outlineWidth : otherOutlineWidth;
+            var color = tappable ? outlineColor : otherOutlineColor;
+            _outlineBlock ??= new MaterialPropertyBlock();
+            foreach (var r in tintRenderers)
             {
-                _label.SetText(label);
-                _label.SetColor(label == "R" ? ReservedLabelColor : Color.white);
+                if (r == null) continue;
+                r.GetPropertyBlock(_outlineBlock);
+                _outlineBlock.SetColor(OutlineColorId, color);
+                _outlineBlock.SetFloat(OutlineWidthId, width);
+                r.SetPropertyBlock(_outlineBlock);
             }
         }
+
+        /// <summary>Back to the default facing used on the board.</summary>
+        public void FaceForward() => transform.localRotation = Quaternion.identity;
 
         public void SetInteractable(bool interactable)
         {
             if (hitCollider != null) hitCollider.enabled = interactable;
+            _interactable = interactable;
+            ApplyOutline();
         }
 
         /// <summary>Passengers without a free path are drawn darker, like in the original game.</summary>
@@ -140,6 +206,36 @@ namespace BusJam.Game.Presentation.Views
                 transform.position = target;
             }
             PlayState(IdleState);
+        }
+
+        /// <summary>
+        /// Walks toward a target that may change on the way (e.g. a waiting slot that becomes the bus door
+        /// when the bus pulls in). Standing on the current target, it waits idle until <paramref name="isFinal"/>
+        /// says this target is the last one.
+        /// </summary>
+        public IEnumerator Follow(Func<Vector3> target, Func<float> speed, Func<bool> isFinal)
+        {
+            bool walking = false;
+            while (true)
+            {
+                var goal = target();
+                var dir = goal - transform.position;
+                dir.y = 0f;
+                if (dir.sqrMagnitude <= 0.0004f)
+                {
+                    transform.position = goal;
+                    if (isFinal()) break;
+                    if (walking) { PlayState(IdleState); walking = false; }
+                    yield return null;
+                    continue;
+                }
+
+                if (!walking) { PlayState(WalkState); walking = true; }
+                transform.rotation = Quaternion.LookRotation(dir);
+                transform.position = Vector3.MoveTowards(transform.position, goal, speed() * Time.deltaTime);
+                yield return null;
+            }
+            if (walking) PlayState(IdleState);
         }
 
         /// <summary>Feedback for an invalid tap.</summary>

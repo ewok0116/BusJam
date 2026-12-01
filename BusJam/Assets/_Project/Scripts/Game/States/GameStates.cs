@@ -3,6 +3,8 @@ using BusJam.Core.StateMachine;
 using BusJam.Game.Bootstrap;
 using BusJam.Game.LevelEditor;
 using BusJam.Game.Presentation.Views;
+using BusJam.Game.Boosters;
+using BusJam.Game.Presentation;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -20,17 +22,65 @@ namespace BusJam.Game.States
         private readonly WinState _win;
         private readonly FailState _fail;
 
+        private readonly GameContext _context;
+
         public GameFlow(GameContext context)
         {
+            _context = context;
             _start = new StartState(context, this);
             _playing = new PlayingState(context, this);
             _win = new WinState(context, this);
             _fail = new FailState(context, this);
+
+            if (context.Settings != null)
+            {
+                context.Settings.Opened += () => context.Paused = true;
+                context.Settings.Closed += () => context.Paused = false;
+                context.Settings.RestartRequested += Restart;
+                context.Settings.HomeRequested += BackToStartScreen;
+            }
         }
 
         public IState Current => _machine.Current;
 
         public void GoToStart() => _machine.ChangeState(_start);
+
+        /// <summary>Settings → Restart: the same level from scratch, straight into play (no start panel).</summary>
+        public void Restart()
+        {
+            _context.Paused = false;
+            _context.ClearProgress();
+            EnterStart(showPanel: false);
+        }
+
+        /// <summary>Settings → Back to start screen: keeps the progress, shows the start panel ("tap to continue").</summary>
+        public void BackToStartScreen()
+        {
+            _context.Paused = false;
+            _context.SaveProgress();
+            EnterStart(showPanel: true);
+        }
+
+        /// <summary>End screen → Next Level / Restart: straight into play, no start panel.</summary>
+        public void PlayCurrentLevel() => EnterStart(showPanel: false);
+
+        /// <summary>End screen → Home: the start panel for the current level.</summary>
+        public void ShowStartScreen() => EnterStart(showPanel: true);
+
+        private void EnterStart(bool showPanel)
+        {
+            _start.ShowPanel = showPanel;
+            if (ReferenceEquals(_machine.Current, _start))
+            {
+                _start.Exit();
+                _start.Enter();
+            }
+            else
+            {
+                _machine.ChangeState(_start);
+            }
+            _start.ShowPanel = true;
+        }
         public void GoToPlaying() => _machine.ChangeState(_playing);
         public void GoToWin() => _machine.ChangeState(_win);
         public void GoToFail() => _machine.ChangeState(_fail);
@@ -68,6 +118,9 @@ namespace BusJam.Game.States
     {
         private bool _tapped;
 
+        /// <summary>False when restarting from the settings: the level starts without the "tap to start" panel.</summary>
+        public bool ShowPanel { get; set; } = true;
+
         public StartState(GameContext context, GameFlow flow) : base(context, flow) { }
 
         public override void Enter()
@@ -79,16 +132,17 @@ namespace BusJam.Game.States
             Context.Hud.SetLevel(Context.LevelNumber);
             Context.Hud.SetTime(Context.Session.Timer.Remaining);
             Context.Hud.Show();
-            Context.Hud.ShowTapToStart(Context.Resumed);
+            Context.Settings?.SetOpenButtonVisible(true);
 
-            _tapped = false;
+            _tapped = !ShowPanel;
+            if (ShowPanel) Context.StartScreen.Show(Context.LevelNumber, Context.Resumed);
             Context.Input.Tapped += OnTap;
         }
 
         public override void Exit()
         {
             Context.Input.Tapped -= OnTap;
-            Context.Hud.HideTapToStart();
+            Context.StartScreen.Hide();
         }
 
         // Switch on the next Tick so the starting tap is not also read as a passenger tap.
@@ -99,7 +153,7 @@ namespace BusJam.Game.States
 
         private void OnTap()
         {
-            if (AcceptsTap) _tapped = true;
+            if (AcceptsTap && !Context.Paused) _tapped = true;
         }
     }
 
@@ -108,6 +162,7 @@ namespace BusJam.Game.States
     {
         private const float AutosaveInterval = 3f;
         private float _autosaveTimer;
+        private bool _clockStarted;
 
         public PlayingState(GameContext context, GameFlow flow) : base(context, flow) { }
 
@@ -124,22 +179,37 @@ namespace BusJam.Game.States
             Context.Input.PassengerTapped += OnPassengerTapped;
             Context.Input.GameplayEnabled = true;
 
+            // Boosters work only during play and only when no animation is running.
+            Context.Events.Subscribe<BoosterUsed>(OnBoosterUsed);
+            Context.Boosters?.Bind(new BoosterContext(session, Context.Events,
+                () => session.IsPlaying && !Context.Paused && Context.Animations.IsIdle));
+
             _autosaveTimer = AutosaveInterval;
-            session.Timer.Start();
+            // The clock starts with the first move (see OnPassengerTapped), not when the level appears.
+            _clockStarted = false;
         }
 
         public override void Exit()
         {
+            Context.Paused = false;
+            Context.Settings?.Hide();
             Context.Session.Timer.Stop();
             Context.Input.GameplayEnabled = false;
             Context.Input.PassengerTapped -= OnPassengerTapped;
             Context.Events.Unsubscribe<TimerTicked>(OnTimerTicked);
+            Context.Events.Unsubscribe<BoosterUsed>(OnBoosterUsed);
+            Context.Boosters?.Unbind();
             Context.Hud.Hide();
         }
 
         public override void Tick(float deltaTime)
         {
             var session = Context.Session;
+
+            // Settings open: no clock, no taps.
+            Context.Input.GameplayEnabled = session.IsPlaying && !Context.Paused;
+            if (Context.Paused) return;
+
             session.Tick(deltaTime);
 
             if (session.IsPlaying)
@@ -163,11 +233,29 @@ namespace BusJam.Game.States
 
         private void OnPassengerTapped(PassengerView view)
         {
-            if (Context.Session.TryMove(view.Cell)) Context.SaveProgress();
+            if (Context.Paused) return;
+            // Every waiting slot is visibly taken (some passengers are still waiting for their bus):
+            // only a passenger that can board the bus at the stop may go.
+            if (!Context.Board.CanTakeTap(view))
+            {
+                Context.Board.PlayInvalidTap(view);
+                return;
+            }
+            if (Context.Session.TryMove(view.Cell))
+            {
+                if (!_clockStarted && Context.Session.IsPlaying)
+                {
+                    _clockStarted = true;
+                    Context.Session.Timer.Start();
+                }
+                Context.SaveProgress();
+            }
             else Context.Board.PlayInvalidTap(view);
         }
 
         private void OnTimerTicked(TimerTicked e) => Context.Hud.SetTime(e.Remaining);
+
+        private void OnBoosterUsed(BoosterUsed e) => Context.SaveProgress();
     }
 
     public sealed class WinState : GameState
@@ -178,22 +266,31 @@ namespace BusJam.Game.States
         {
             base.Enter();
             Context.CompleteLevel();
+            Context.Settings?.SetOpenButtonVisible(false);
             Context.EndScreen.ShowWin(Context.LevelNumber, Context.IsTestRun);
-            Context.Input.Tapped += OnTap;
+            Context.Events.Publish(new LevelResultShown(true));
+            Context.EndScreen.NextLevelPressed += OnNext;
+            Context.EndScreen.HomePressed += OnHome;
         }
 
         public override void Exit()
         {
-            Context.Input.Tapped -= OnTap;
+            Context.EndScreen.NextLevelPressed -= OnNext;
+            Context.EndScreen.HomePressed -= OnHome;
             Context.EndScreen.Hide();
         }
 
-        private void OnTap()
+        // The level index has already moved on (CompleteLevel), so both open the next level.
+        private void OnNext()
         {
-            if (!AcceptsTap) return;
-
             if (Context.IsTestRun) SceneManager.LoadScene(LevelEditorBridge.EditorScene);
-            else Flow.GoToStart(); // next level opens with "tap to start"
+            else Flow.PlayCurrentLevel();
+        }
+
+        private void OnHome()
+        {
+            if (Context.IsTestRun) SceneManager.LoadScene(LevelEditorBridge.EditorScene);
+            else Flow.ShowStartScreen();
         }
     }
 
@@ -205,21 +302,22 @@ namespace BusJam.Game.States
         {
             base.Enter();
             Context.ClearProgress();
+            Context.Settings?.SetOpenButtonVisible(false);
             Context.EndScreen.ShowFail(Context.Session.FailReason, Context.LevelNumber);
-            Context.Input.Tapped += OnTap;
+            Context.Events.Publish(new LevelResultShown(false));
+            Context.EndScreen.RestartPressed += OnRestart;
+            Context.EndScreen.HomePressed += OnHome;
         }
 
         public override void Exit()
         {
-            Context.Input.Tapped -= OnTap;
+            Context.EndScreen.RestartPressed -= OnRestart;
+            Context.EndScreen.HomePressed -= OnHome;
             Context.EndScreen.Hide();
         }
 
-        private void OnTap()
-        {
-            if (!AcceptsTap) return;
-            if (Context.IsTestRun) Flow.GoToStart(); // retry in place while testing from the editor
-            else Flow.GoToStart(); // same level index -> retry
-        }
+        // Progress was cleared on entering, so both start the same level from scratch.
+        private void OnRestart() => Flow.PlayCurrentLevel();
+        private void OnHome() => Flow.ShowStartScreen();
     }
 }

@@ -1,51 +1,60 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace BusJam.Game.Presentation.Animation
 {
     /// <summary>
-    /// Event Queue pattern: game logic resolves instantly and emits events; the view turns
-    /// each event into an animation and plays them strictly in order. This decouples
-    /// *when* something happens in the rules from *when* it is shown, so chained effects
-    /// (bus leaves -> next arrives -> waiting passengers board) always read correctly and
-    /// fast taps can never create race conditions.
+    /// Event Queue pattern with dependencies: game logic resolves instantly and emits events; the view
+    /// turns each event into an animation step. A step starts as soon as the steps it depends on are done,
+    /// so independent animations (two passengers walking) play at the same time, while chained effects
+    /// (passengers sit down -> bus leaves -> next bus arrives -> waiting passengers board) still play in order.
     /// </summary>
     public sealed class AnimationQueue : MonoBehaviour
     {
-        private readonly Queue<Func<IEnumerator>> _queue = new Queue<Func<IEnumerator>>();
-        private bool _running;
-
-        public bool IsIdle => !_running && _queue.Count == 0;
-
-        /// <summary>Plays faster when the player taps faster than animations finish.</summary>
-        public float SpeedMultiplier => Mathf.Min(1f + _queue.Count * 0.35f, 3f);
-
-        public void Enqueue(Func<IEnumerator> animation)
+        /// <summary>Handle to a scheduled animation; other steps can wait for it.</summary>
+        public sealed class Step
         {
-            _queue.Enqueue(animation);
-            // A bool (not the Coroutine handle) tracks the runner: an animation that finishes
-            // without yielding would complete Run() synchronously inside StartCoroutine.
-            if (!_running) StartCoroutine(Run());
+            public bool Done { get; internal set; }
         }
 
+        private int _active;
+        private int _generation;
+
+        /// <summary>True when no animation is running or waiting.</summary>
+        public bool IsIdle => _active == 0;
+
+        /// <summary>Schedules an animation that starts once every step in <paramref name="after"/> is done (nulls are ignored).</summary>
+        public Step Run(Func<IEnumerator> animation, params Step[] after)
+        {
+            var step = new Step();
+            _active++;
+            StartCoroutine(Execute(step, animation, after, _generation));
+            return step;
+        }
+
+        /// <summary>Stops everything (level reload). Steps from before the clear never complete.</summary>
         public void Clear()
         {
             StopAllCoroutines();
-            _running = false;
-            _queue.Clear();
+            _generation++;
+            _active = 0;
         }
 
-        private IEnumerator Run()
+        private IEnumerator Execute(Step step, Func<IEnumerator> animation, Step[] after, int generation)
         {
-            _running = true;
-            while (_queue.Count > 0)
+            if (after != null)
             {
-                var next = _queue.Dequeue();
-                yield return next();
+                foreach (var dependency in after)
+                {
+                    while (dependency != null && !dependency.Done) yield return null;
+                }
             }
-            _running = false;
+
+            yield return animation();
+
+            step.Done = true;
+            if (generation == _generation) _active--;
         }
     }
 }

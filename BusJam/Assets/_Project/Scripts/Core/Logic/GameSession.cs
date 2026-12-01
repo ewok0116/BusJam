@@ -120,9 +120,41 @@ namespace BusJam.Core.Logic
             Timer.SetRemaining(remainingTime);
         }
 
-        /// <summary>Applies the rules for one tap. Called by <see cref="MovePassengerCommand"/>.</summary>
-        internal bool ApplyMove(GridPos pos)
+        /// <summary>
+        /// True if the last move can be taken back: that passenger went to the waiting area and is still
+        /// sitting there (once it boarded a bus, the bus may have left, so it cannot come back).
+        /// </summary>
+        public bool CanUndo
         {
+            get
+            {
+                var last = History.Last;
+                if (!IsPlaying || last == null || last.WaitingSlot < 0) return false;
+                var waiting = Waiting.Get(last.WaitingSlot);
+                return waiting != null && waiting.Id == last.PassengerId && Grid.Get(last.Target).Kind == CellKind.Empty;
+            }
+        }
+
+        /// <summary>Puts the last moved passenger back on its cell (the Undo booster).</summary>
+        public bool TryUndo()
+        {
+            if (!CanUndo) return false;
+            var last = History.Last;
+
+            Waiting.TakeAt(last.WaitingSlot);
+            Grid.PlacePassenger(last.Target, last.Color, last.PassengerId, last.Trait);
+            MovesMade--; // move-based traits (ice) count back too
+            History.RemoveLast();
+
+            PathFinder.TryGetExitPath(last.Target, _pathBuffer);
+            Publish(new PassengerReturnedToGrid(last.PassengerId, last.WaitingSlot, last.Target, _pathBuffer.ToArray()));
+            return true;
+        }
+
+        /// <summary>Applies the rules for one tap. Called by <see cref="MovePassengerCommand"/>.</summary>
+        internal bool ApplyMove(MovePassengerCommand command)
+        {
+            var pos = command.Target;
             if (!CanMove(pos)) return false;
 
             MovesMade++;
@@ -136,15 +168,19 @@ namespace BusJam.Core.Logic
             Publish(new PassengerExitedGrid(cell.PassengerId, cell.Color, path));
 
             var passenger = new Passenger(cell.PassengerId, cell.Color, cell.Trait);
+            command.PassengerId = passenger.Id;
+            command.Color = passenger.Color;
+            command.Trait = passenger.Trait;
             var bus = Buses.Current;
 
-            if (bus != null && bus.Accepts(passenger) && !bus.IsFull)
+            if (bus != null && bus.Accepts(passenger))
             {
                 Board(bus, passenger, -1);
             }
             else
             {
                 int slot = Waiting.Place(passenger);
+                command.WaitingSlot = slot;
                 Publish(new PassengerMovedToWaiting(passenger.Id, slot));
             }
 
@@ -155,7 +191,7 @@ namespace BusJam.Core.Logic
 
         private void Board(Bus bus, Passenger passenger, int fromSlot)
         {
-            int seat = bus.Board();
+            int seat = bus.Board(passenger);
             Publish(new PassengerBoardedBus(passenger.Id, bus.Index, seat, fromSlot));
         }
 
@@ -178,6 +214,7 @@ namespace BusJam.Core.Logic
                 foreach (int slot in Waiting.SlotsMatching(next.Accepts))
                 {
                     if (next.IsFull) break;
+                    if (!next.Accepts(Waiting.Get(slot))) continue; // its seat type may have filled up meanwhile
                     Board(next, Waiting.TakeAt(slot), slot);
                 }
             }

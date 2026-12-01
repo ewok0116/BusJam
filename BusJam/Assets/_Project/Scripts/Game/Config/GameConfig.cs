@@ -24,6 +24,18 @@ namespace BusJam.Game.Config
             new PassengerTypeEntry("O", "Orange", new Color(0.98f, 0.55f, 0.0f))
         };
 
+        [Header("Special looks (data: one entry per trait code / bus tag)")]
+        [Tooltip("Looks of special passengers by trait code. Secret and ice looks come from their state (see PassengerView).")]
+        public MarkerVisual[] passengerMarkers =
+        {
+            new MarkerVisual("R", "R", new Color(1f, 0.85f, 0.2f))
+        };
+        [Tooltip("Looks of special buses by tag (R = reserved).")]
+        public MarkerVisual[] busMarkers =
+        {
+            new MarkerVisual("R", "R", new Color(1f, 0.85f, 0.2f))
+        };
+
         [Header("Prefabs")]
         public PassengerView passengerPrefab;
         public BusView busPrefab;
@@ -45,8 +57,8 @@ namespace BusJam.Game.Config
 
         [Header("Motion")]
         public float walkSpeed = 9f;
-        public float busDriveTime = 0.45f;
-        public float busShiftTime = 0.35f;
+        public float busDriveTime = 1.1f;
+        public float busShiftTime = 0.6f;
 
         [Header("Camera")]
         [Range(45f, 89f)] public float cameraPitch = 68f;
@@ -55,6 +67,8 @@ namespace BusJam.Game.Config
         public float cameraPadding = 0.3f;
         [Tooltip("Shifts the framing so top HUD elements do not cover the bus.")]
         public float cameraTopOffset = 0.35f;
+        [Tooltip("Empty space kept below the board (world units) so the booster bar does not cover it.")]
+        public float cameraBottomReserve = 1.6f;
 
         private PassengerTypeCatalog _catalog;
 
@@ -86,6 +100,19 @@ namespace BusJam.Game.Config
                 if (!string.IsNullOrEmpty(e.code) && e.code[0] == code) return e.color;
             }
             return Color.magenta;
+        }
+
+        /// <summary>Look for a passenger trait code; null for regular passengers or unknown codes.</summary>
+        public MarkerVisual GetPassengerMarker(char traitCode) => Find(passengerMarkers, traitCode);
+
+        /// <summary>Look for a bus tag; null for regular buses or unknown tags.</summary>
+        public MarkerVisual GetBusMarker(char busTag) => Find(busMarkers, busTag);
+
+        private static MarkerVisual Find(MarkerVisual[] markers, char code)
+        {
+            if (markers == null) return null;
+            foreach (var m in markers) if (m != null && m.Matches(code)) return m;
+            return null;
         }
 
         private void OnValidate() => _catalog = null;

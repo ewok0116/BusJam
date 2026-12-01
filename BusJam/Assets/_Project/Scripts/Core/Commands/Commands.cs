@@ -10,12 +10,18 @@ namespace BusJam.Core.Commands
         bool Execute();
     }
 
-    /// <summary>"Tap the passenger at this cell."</summary>
+    /// <summary>"Tap the passenger at this cell." Remembers enough to be undone.</summary>
     public sealed class MovePassengerCommand : ICommand
     {
         private readonly GameSession _session;
 
         public GridPos Target { get; }
+
+        /// <summary>Who moved, and the waiting slot it went to (-1 if it boarded a bus). Set by the session.</summary>
+        public int PassengerId { get; internal set; } = -1;
+        public char Color { get; internal set; }
+        public IPassengerTrait Trait { get; internal set; }
+        public int WaitingSlot { get; internal set; } = -1;
 
         public MovePassengerCommand(GameSession session, GridPos target)
         {
@@ -23,7 +29,7 @@ namespace BusJam.Core.Commands
             Target = target;
         }
 
-        public bool Execute() => _session.ApplyMove(Target);
+        public bool Execute() => _session.ApplyMove(this);
     }
 
     /// <summary>
@@ -43,6 +49,14 @@ namespace BusJam.Core.Commands
 
             _executed.Add(command);
             return true;
+        }
+
+        public MovePassengerCommand Last => _executed.Count > 0 ? _executed[_executed.Count - 1] : null;
+
+        /// <summary>Forgets the last move (after it was undone), so a saved replay matches the board.</summary>
+        public void RemoveLast()
+        {
+            if (_executed.Count > 0) _executed.RemoveAt(_executed.Count - 1);
         }
 
         public List<GridPos> GetMoves()
