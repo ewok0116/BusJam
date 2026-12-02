@@ -196,13 +196,16 @@ The timer first started when the level appeared. It now starts on the first move
 
 ## 4. Boosters
 
+Below the board is a booster bar, as in the original game. For now it holds one booster: **Undo**.
+
 <p align="center">
-  <img src="Docs/images/02_gameplay_start.png" width="230" alt="Before the move">
-  <img src="Docs/images/13_seated_waiting.png" width="230" alt="A passenger sent to a waiting slot">
-  <img src="Docs/images/03_gameplay_bus.png" width="230" alt="Undo lit up and ready">
+  <img src="Docs/images/30_undo_before.png" width="230" alt="Before the move">
+  <img src="Docs/images/31_undo_after_move.png" width="230" alt="After the move: Undo is lit">
+  <img src="Docs/images/32_undo_after_undo.png" width="230" alt="After Undo: the passenger is back, 2 uses left">
 </p>
 
-Below the board is a booster bar, as in the original game. For now it holds one booster: **Undo**.
+*Left: before the move. Middle: a blue passenger was sent to a waiting slot and the Undo button lights up.
+Right: after Undo the passenger is back on its cell and the counter shows 2 uses left.*
 
 - **Undo** takes back the last move: the passenger walks from its waiting slot back to its cell. It can be used
   3 times per level (the count badge on the button), and the button lights up when it can be used.
@@ -222,25 +225,50 @@ Below the board is a booster bar, as in the original game. For now it holds one 
 
 ## 5. Special passengers
 
+Bus Jam's special passengers are included. Each one is written into the level file as a character in an optional
+`modifiers` layer, so older levels without that layer stay valid.
+
+| Trait | Level code | Rule |
+|---|---|---|
+| **Secret** | `?` | Its colour is hidden until a neighbouring cell is cleared |
+| **Reserved** | `R` | Rides only a reserved bus of its colour. A reserved bus keeps 1 of its 3 seats for it; the other 2 are for regular passengers |
+| **Ice** | `1`–`9` | Can't be tapped until that many moves have been made |
+
+### Secret
+
 <p align="center">
-  <img src="Docs/images/06_reserved_caps.png" width="230" alt="Reserved passengers with caps">
-  <img src="Docs/images/12_reserved_bus_flag.png" width="230" alt="Reserved bus with a flag">
+  <img src="Docs/images/20_secret.png" width="230" alt="Secret passenger">
 </p>
+
+A secret passenger is drawn as a dark body with a "?" over its head, so the player can't plan around its colour.
+As soon as a neighbouring cell is emptied, it shows its real colour and plays like a normal passenger.
+
+### Reserved
+
 <p align="center">
-  <img src="Docs/images/04_special_passengers.png" width="230" alt="Secret, reserved and ice passengers">
-  <img src="Docs/images/05_special_passengers_play.png" width="230" alt="Ice cracking as moves are made">
+  <img src="Docs/images/24_reserved_caps_closeup.png" width="300" alt="Reserved passengers with caps">
+  <img src="Docs/images/25_reserved_bus_flag_closeup.png" width="300" alt="Reserved bus with a flag">
 </p>
 
-| Trait | Level code | Rule | Look |
-|---|---|---|---|
-| **Secret** | `?` | Its colour is hidden until a neighbouring cell is cleared | Dark body with a "?" on the head |
-| **Reserved** | `R` | Rides only a reserved bus of its colour. A reserved bus keeps 1 of its 3 seats for it; the other 2 are for regular passengers | Red "R" cap that faces the camera; the reserved bus carries an "R" flag |
-| **Ice** | `1`–`9` | Can't be tapped until that many moves have been made | Ice block that cracks over the last moves and breaks |
+A reserved passenger wears a red "R" cap, and a reserved bus carries an "R" flag. In the level file a reserved
+bus is written in lower case (`r` = reserved red). The cap follows the passenger's head and always turns its "R"
+toward the camera, so it stays readable while the passenger walks or sits sideways in the bus.
 
-Each ice passenger has its own number, so in the same level one block can break after 3 moves and another after 5.
-Traits are stored in an optional `modifiers` layer of the level file, so older levels stay valid.
+### Ice
 
-**How a trait is built**
+<p align="center">
+  <img src="Docs/images/21_ice_more_moves.png" width="180" alt="Ice block with several moves left">
+  <img src="Docs/images/22_ice_later.png" width="180" alt="The same block a few moves later">
+  <img src="Docs/images/23_ice_last_move.png" width="180" alt="Half-broken block on the last move">
+</p>
+
+A frozen passenger sits inside an ice block and can't be tapped. Each ice passenger has its own number in the
+level file, so in the same level one block can melt after 3 moves and another after 5. The block cracks over the
+last moves (whole → cracked → half broken) and then breaks away. The passenger's body is also tinted icy blue
+while it is frozen.
+
+### How a trait is built
+
 - **Rule (Core):** a class deriving from `PassengerTrait` (Strategy), registered once in `PassengerTraits`.
   It answers three questions: can it be tapped (`IsFrozen`), is its colour hidden (`IsHidden`), and which bus
   does it ask for (`BusTag`). `GameSession`, `LevelValidator`, `LevelSolver` and the editor only ask these
@@ -280,9 +308,21 @@ The level editor is a separate scene (**Bus Jam → Open Level Editor Scene**):
   (adjustable reference resolution and match). On a portrait screen the panel fills the width; on a wide screen
   a grid preview appears next to it.
 
-**The editor is deliberately darker than the game.** The camera clears to a dark slate colour and the panels use
-a dark theme. Because the editor can test-play levels with the same board and pieces as the game, the darker look
-makes it obvious at a glance that you are in the editor and not in the real game.
+### Game scene vs. level editor scene
+
+| | Game scene (`Game.unity`) | Level editor scene (`LevelEditor.unity`) |
+|---|---|---|
+| Who it is for | The player | The level designer |
+| Look | Bright and colourful: park background, road, 3D board and buses | Deliberately dark: slate background and dark panels |
+| Interface | Canvas UI: start screen, HUD, settings, win/fail screens, booster bar | Editing panels (IMGUI) and a full-screen grid panel |
+| What a tap does | Sends a passenger towards the exit | Paints a cell, a wall or a trait |
+| Rules | Plays the level: timer, fail conditions, boosters, save and resume | Checks the level: validation, solvability, random generation |
+| Saves | The player's progress (moves made, time left) | The level files in `Resources/Levels` |
+
+**The editor is deliberately darker than the game.** Because the editor can test-play levels with the same board
+and pieces as the game, the darker look makes it obvious at a glance that you are in the editor and not in the
+real game. Both scenes read the same `GameConfig` and the same level files, and the editor's "Save & Test Play"
+opens the level in the real game rules, so what the designer tests is exactly what the player gets.
 
 Levels are human-readable JSON files in `Resources/Levels`, which also keeps git diffs clean:
 ```json
