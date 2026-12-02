@@ -5,6 +5,8 @@ This report covers what the game is, how the code is organised and which pattern
 changed during development (and why), the boosters, the special passengers, the level editor and how the
 assets were made.
 
+**Gameplay video:** [Google Drive](https://drive.google.com/drive/folders/1__kwb5oKA4FpOYeBKe-YGe6v5Ou8Pd2x?hl=tr)
+
 <p align="center">
   <img src="Docs/images/01_start_screen.png" width="230" alt="Start screen">
   <img src="Docs/images/02_gameplay_start.png" width="230" alt="Gameplay">
@@ -344,6 +346,8 @@ Levels are human-readable JSON files in `Resources/Levels`, which also keeps git
 ## 7. How the assets were made
 
 The 3D models and the UI art were made with **Claude**, **Meshy AI** and **Unity assets**:
+- **Unity Asset Store:** the free *Free Pack - Stick Man* by Polyone Studio was used for the stickman
+  passenger character.
 - **Meshy AI** generated the models (stickman, bus, tiles, road, obstacles, cap, flag, the three ice stages) and
   the UI art (start screen, panels, frames, buttons, backgrounds).
 - **Claude** wrote the Blender scripts that turned the raw models into game-ready assets, run headless:
@@ -375,6 +379,8 @@ The solver's solutions are checked against the real `GameSession`.
 
 ## 9. How to run
 
+Gameplay video: [Google Drive](https://drive.google.com/drive/folders/1__kwb5oKA4FpOYeBKe-YGe6v5Ou8Pd2x?hl=tr)
+
 1. Clone the repository: `git clone https://github.com/ewok0116/BusJam.git`
 2. In Unity Hub, add the inner `BusJam` folder (the one with `Assets`) and open it with **Unity 2022.3.19f1**.
    The first open rebuilds the `Library` folder and takes a few minutes.
@@ -382,7 +388,9 @@ The solver's solutions are checked against the real `GameSession`.
 4. Level editor: **Bus Jam → Open Level Editor Scene**.
 5. To start over from level 1: **Bus Jam → Reset Save Data**.
 
-The project uses the Built-in render pipeline and only Unity's own packages (no Asset Store or third-party code).
+The project uses the Built-in render pipeline and only Unity's own packages; there is no third-party code.
+The only third-party asset is the free *Free Pack - Stick Man* visual pack from the Unity Asset Store, which the
+case allows.
 
 ## 10. Limitations and next steps
 
