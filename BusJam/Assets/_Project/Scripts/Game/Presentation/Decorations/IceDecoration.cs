@@ -23,6 +23,12 @@ namespace BusJam.Game.Presentation.Decorations
         [Tooltip("Length of the pop + shrink when the ice breaks (0 = disappears at once).")]
         [SerializeField] private float breakTime = 0.3f;
 
+        [Header("Frozen body colour")]
+        [Tooltip("Colour the passenger's body is pulled toward while frozen.")]
+        [SerializeField] private Color bodyTint = new Color(0.72f, 0.90f, 1f);
+        [Tooltip("0 = own colour, 1 = fully the tint colour.")]
+        [Range(0f, 1f)] [SerializeField] private float bodyTintAmount = 0.6f;
+
         private IceShell _shell;
 
         public bool ShowsFrozenState => HasModels && !showCount;
@@ -30,6 +36,9 @@ namespace BusJam.Game.Presentation.Decorations
         private bool HasModels => stages != null && stages.Length > 0 && stages[0] != null;
 
         public void Init(Transform passenger, Bounds bodyLocal) => _shell = new IceShell(this, passenger, stages, bodyLocal);
+
+        public Color TintBody(in PassengerVisualState state, Color color) =>
+            state.Frozen && !state.Hidden ? Color.Lerp(color, bodyTint, bodyTintAmount) : color;
 
         public void ResetVisual() => _shell?.Hide();
 

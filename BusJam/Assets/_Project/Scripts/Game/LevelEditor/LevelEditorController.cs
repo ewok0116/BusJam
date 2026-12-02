@@ -30,6 +30,12 @@ namespace BusJam.Game.LevelEditor
         [Tooltip("Same config asset the game uses (passenger colours).")]
         [SerializeField] private GameConfig config;
 
+        [Header("UI scale (like a Canvas Scaler set to Scale With Screen Size)")]
+        [Tooltip("Screen size the panels are designed for. The whole editor UI grows and shrinks with the screen.")]
+        [SerializeField] private Vector2 referenceResolution = new Vector2(450f, 800f);
+        [Tooltip("0 = follow the width, 1 = follow the height, 0.5 = in between (same as Canvas Scaler's Match).")]
+        [Range(0f, 1f)] [SerializeField] private float matchWidthOrHeight = 0.5f;
+
         private LevelRepository _repository;
         private PassengerTypeCatalog _catalog;
         private List<char> _colorCodes;
@@ -117,11 +123,21 @@ namespace BusJam.Game.LevelEditor
 
         // ------------------------------------------------------------------ GUI
 
+        // Same formula as CanvasScaler (Scale With Screen Size): blends the width and height ratios
+        // logarithmically, so the panels keep their proportions on any screen.
+        private float UiScale()
+        {
+            float w = Mathf.Max(1f, referenceResolution.x), h = Mathf.Max(1f, referenceResolution.y);
+            float logW = Mathf.Log(Screen.width / w, 2f);
+            float logH = Mathf.Log(Screen.height / h, 2f);
+            return Mathf.Max(0.25f, Mathf.Pow(2f, Mathf.Lerp(logW, logH, matchWidthOrHeight)));
+        }
+
         private void OnGUI()
         {
             EnsureStyles();
 
-            float scale = Mathf.Max(1f, Screen.height / 1000f);
+            float scale = UiScale();
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
             float height = Screen.height / scale;
@@ -132,15 +148,19 @@ namespace BusJam.Game.LevelEditor
                 return;
             }
 
-            GUILayout.BeginArea(new Rect(10f, 10f, PanelWidth, height - 20f), GUI.skin.box);
+            // Small preview next to the panel when there is room (landscape); the big grid opens as a panel.
+            // Otherwise (portrait) the panel takes the whole width, so no empty strip is left on the right.
+            float sideWidth = width - PanelWidth - 50f;
+            bool sideGrid = sideWidth >= MinSideGridWidth;
+            float panelWidth = sideGrid ? PanelWidth : Mathf.Max(PanelWidth, width - 20f);
+
+            GUILayout.BeginArea(new Rect(10f, 10f, panelWidth, height - 20f), GUI.skin.box);
             _scroll = GUILayout.BeginScrollView(_scroll);
             DrawPanel();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
 
-            // Small preview next to the panel when there is room (landscape); the big grid opens as a panel.
-            float sideWidth = width - PanelWidth - 50f;
-            if (sideWidth >= MinSideGridWidth)
+            if (sideGrid)
                 DrawGrid(new Rect(PanelWidth + 30f, 20f, sideWidth, height - 40f), MaxCellSize);
         }
 

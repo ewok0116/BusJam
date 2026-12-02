@@ -39,6 +39,7 @@ MonoBehaviour:
     accessoryOffset: {x: 0, y: -0.07, z: 0}
     accessoryRotation: {x: 35, y: 0, z: 0}
     accessoryScale: 0.85
+    faceCamera: 1
   - code: 1-9
     label: 
     labelColor: {r: 1, g: 1, b: 1, a: 1}
@@ -46,14 +47,16 @@ MonoBehaviour:
     accessoryOffset: {x: 0, y: 0, z: 0}
     accessoryRotation: {x: 0, y: 0, z: 0}
     accessoryScale: 1
+    faceCamera: 0
   busMarkers:
   - code: R
     label: 
     labelColor: {r: 1, g: 0.85, b: 0.2, a: 1}
     accessoryPrefab: {fileID: 919132149155446097, guid: c9e4781b6e4a4c87acc975b0bf021f28, type: 3}
-    accessoryOffset: {x: 6.558, y: 1.319, z: -0.546}
+    accessoryOffset: {x: 1.808, y: 0, z: -0.546}
     accessoryRotation: {x: 0, y: 180, z: 0}
     accessoryScale: 1
+    faceCamera: 0
   passengerPrefab: {fileID: 8174892647081095943, guid: 919d967103c89df438804362ef151cae, type: 3}
   busPrefab: {fileID: 142693560558086989, guid: 94db1854c3aeb494b9ad74b55b826f5d, type: 3}
   tilePrefab: {fileID: 5714168272456518021, guid: c45d32edfc746264da7859a973b1e00d, type: 3}
@@ -72,3 +75,4 @@ MonoBehaviour:
   cameraPadding: 0.3
   cameraTopOffset: 0.35
   cameraBottomReserve: 1.6
+  cameraTopReserve: 1.2

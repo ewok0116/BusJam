@@ -14,6 +14,11 @@ namespace BusJam.Game.Presentation.Views
         private readonly BillboardLabel _label;
         private readonly float _top;
         private readonly Bounds _body;
+        private readonly Transform _anchor;          // bone the accessory follows (null = owner)
+        private readonly Matrix4x4 _anchorRestInverse; // owner space → anchor space, in the anchor's rest pose
+        private Vector3 _appliedOffset, _appliedRotation;
+        private float _appliedScale;
+        private bool _appliedFaceCamera;
         private GameObject _accessory;
         private IPassengerDecoration[] _decorations = System.Array.Empty<IPassengerDecoration>();
         private GameObject _accessoryPrefab;
@@ -24,12 +29,17 @@ namespace BusJam.Game.Presentation.Views
         public IPassengerDecoration[] Decorations => _decorations;
 
         /// <param name="body">Owner's body bounds in its local space, handed to decoration scripts.</param>
-        public MarkerDisplay(Transform owner, BillboardLabel label, float top, Bounds body = default)
+        /// <param name="anchor">Optional bone the accessory follows (e.g. the head), so it moves with the animation.</param>
+        /// <param name="anchorRest">The anchor's rest pose in the owner's local space.</param>
+        public MarkerDisplay(Transform owner, BillboardLabel label, float top, Bounds body = default,
+            Transform anchor = null, Matrix4x4 anchorRest = default)
         {
             _owner = owner;
             _label = label;
             _top = top;
             _body = body;
+            _anchor = anchor;
+            _anchorRestInverse = anchor != null ? anchorRest.inverse : Matrix4x4.identity;
         }
 
         /// <summary>Switches to a marker (null = none). The accessory is created only when it changes.</summary>
@@ -46,9 +56,7 @@ namespace BusJam.Game.Presentation.Views
                 if (prefab != null)
                 {
                     _accessory = Object.Instantiate(prefab, _owner);
-                    _accessory.transform.localPosition = new Vector3(0f, _top, 0f) + marker.accessoryOffset;
-                    _accessory.transform.localRotation = Quaternion.Euler(marker.accessoryRotation);
-                    _accessory.transform.localScale = Vector3.one * (marker.accessoryScale > 0f ? marker.accessoryScale : 1f);
+                    Place(marker);
                     _decorations = _accessory.GetComponentsInChildren<IPassengerDecoration>(true);
                     foreach (var d in _decorations) d.Init(_owner, _body);
                 }
@@ -63,6 +71,13 @@ namespace BusJam.Game.Presentation.Views
             foreach (var d in _decorations) d.Apply(state);
         }
 
+        /// <summary>Lets the decorations change the body colour (e.g. icy while frozen).</summary>
+        public Color TintBody(in PassengerVisualState state, Color color)
+        {
+            foreach (var d in _decorations) color = d.TintBody(state, color);
+            return color;
+        }
+
         /// <summary>True if a decoration already shows the frozen state (no moves-left number needed).</summary>
         public bool ShowsFrozenState
         {
@@ -74,12 +89,35 @@ namespace BusJam.Game.Presentation.Views
         }
 
         // Offset/rotation/scale tweaked in GameConfig while playing: rebuild so the change shows at once.
-        private bool IsStale(MarkerVisual marker)
+        private bool IsStale(MarkerVisual marker) =>
+            _appliedOffset != marker.accessoryOffset || _appliedRotation != marker.accessoryRotation
+            || !Mathf.Approximately(_appliedScale, marker.accessoryScale) || _appliedFaceCamera != marker.faceCamera;
+
+        // Offset/rotation/scale are given in the owner's space (above the top of the model). With an anchor
+        // the accessory is re-expressed relative to the anchor's rest pose, then follows the anchor's animation.
+        private void Place(MarkerVisual marker)
         {
+            _appliedOffset = marker.accessoryOffset;
+            _appliedRotation = marker.accessoryRotation;
+            _appliedScale = marker.accessoryScale;
+            _appliedFaceCamera = marker.faceCamera;
+            var position = new Vector3(0f, _top, 0f) + marker.accessoryOffset;
+            var rotation = Quaternion.Euler(marker.accessoryRotation);
+            var scale = Vector3.one * (marker.accessoryScale > 0f ? marker.accessoryScale : 1f);
             var t = _accessory.transform;
-            return t.localPosition != new Vector3(0f, _top, 0f) + marker.accessoryOffset
-                   || t.localRotation != Quaternion.Euler(marker.accessoryRotation)
-                   || t.localScale != Vector3.one * (marker.accessoryScale > 0f ? marker.accessoryScale : 1f);
+            if (marker.faceCamera) _accessory.AddComponent<FaceCameraYaw>().baseRotation = rotation;
+            if (_anchor == null)
+            {
+                t.localPosition = position;
+                t.localRotation = rotation;
+                t.localScale = scale;
+                return;
+            }
+            var local = _anchorRestInverse * Matrix4x4.TRS(position, rotation, scale);
+            t.SetParent(_anchor, false);
+            t.localPosition = local.GetColumn(3);
+            t.localRotation = local.rotation;
+            t.localScale = local.lossyScale;
         }
 
         /// <summary>The marker's own label and accessory (nothing for a regular passenger / bus).</summary>

@@ -36,6 +36,9 @@ namespace BusJam.Game.Presentation.Decorations
         /// <summary>Rules changed (after every move, undo, ...).</summary>
         void Apply(in PassengerVisualState state);
 
+        /// <summary>Body colour for this state; return <paramref name="color"/> unchanged to leave it alone.</summary>
+        Color TintBody(in PassengerVisualState state, Color color);
+
         /// <summary>True when this decoration already shows the frozen state, so the moves-left number is not needed.</summary>
         bool ShowsFrozenState { get; }
     }

@@ -24,6 +24,9 @@ namespace BusJam.Game.Config
         public Vector3 accessoryRotation;
         [Tooltip("Accessory size multiplier.")]
         public float accessoryScale = 1f;
+        [Tooltip("Keep the accessory turned toward the camera (around the vertical axis), whichever way the " +
+                 "passenger faces. Rotation above is then relative to the camera, e.g. to keep a logo readable.")]
+        public bool faceCamera;
 
         public MarkerVisual() { }
 

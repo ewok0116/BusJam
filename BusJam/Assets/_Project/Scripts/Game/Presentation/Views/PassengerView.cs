@@ -18,14 +18,20 @@ namespace BusJam.Game.Presentation.Views
     {
         private static readonly int IdleState = Animator.StringToHash("Idle");
         private static readonly int WalkState = Animator.StringToHash("Walk");
+        private static readonly int SitState = Animator.StringToHash("Sit");
         private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthId = Shader.PropertyToID("_OutlineWidth");
         private static MaterialPropertyBlock _outlineBlock;
 
         [Tooltip("Renderers that take the passenger colour. The model should be white/light grey.")]
         [SerializeField] private Renderer[] tintRenderers;
-        [Tooltip("Optional. Uses states named 'Idle' and 'Walk' when present.")]
+        [Tooltip("Optional. Uses states named 'Idle', 'Walk' and 'Sit' when present.")]
         [SerializeField] private Animator animator;
+        [Tooltip("Bone that hats and other trait accessories follow (so they move with the head when walking or sitting). " +
+                 "Empty = a child named \"Head\" is used; none = the accessory stays on the root.")]
+        [SerializeField] private Transform accessoryAnchor;
+        [Tooltip("Raises a seated passenger above the seat anchor (world units). Increase if passengers sink into the seats.")]
+        [SerializeField] private float seatedHeight = 0.1f;
         [Tooltip("Collider used for tap detection (on the root).")]
         [SerializeField] private Collider hitCollider;
 
@@ -55,10 +61,8 @@ namespace BusJam.Game.Presentation.Views
         [SerializeField] private float labelHeight = 0.08f;
         [SerializeField] private float labelSize = 2.2f;
 
-        [Header("State looks (any trait that hides or freezes a passenger uses these)")]
+        [Header("Hidden look (any trait that hides a passenger's colour uses it)")]
         [SerializeField] private Color hiddenColor = new Color(0.22f, 0.22f, 0.26f);
-        [SerializeField] private Color iceColor = new Color(0.72f, 0.90f, 1f);
-        [Range(0f, 1f)] [SerializeField] private float iceBlend = 0.6f;
 
         private Color _baseColor;
         private bool _blocked;
@@ -98,7 +102,13 @@ namespace BusJam.Game.Presentation.Views
                     new Vector3(bounds.size.x / Mathf.Max(0.0001f, s.x), bounds.size.y / Mathf.Max(0.0001f, s.y), bounds.size.z / Mathf.Max(0.0001f, s.z)));
             }
             var label = BillboardLabel.Create(transform, new Vector3(0f, top + labelHeight, 0f), labelSize);
-            _marker = new MarkerDisplay(transform, label, top, body);
+            // Accessories follow the head bone. Its pose is measured here, before the animator first runs,
+            // so the hat sits the same way whatever pose the passenger is in when the hat is put on.
+            if (accessoryAnchor == null) accessoryAnchor = FindChild(transform, "Head");
+            var anchorRest = accessoryAnchor != null
+                ? transform.worldToLocalMatrix * accessoryAnchor.localToWorldMatrix
+                : Matrix4x4.identity;
+            _marker = new MarkerDisplay(transform, label, top, body, accessoryAnchor, anchorRest);
         }
 
         /// <param name="marker">Look of the passenger's trait from GameConfig (null = regular passenger).</param>
@@ -129,7 +139,7 @@ namespace BusJam.Game.Presentation.Views
             }
             else if (iceMovesLeft > 0)
             {
-                color = Color.Lerp(_baseColor, iceColor, iceBlend);
+                color = _baseColor; // the ice decoration (if any) tints the body, see below
                 string count = _marker.ShowsFrozenState ? string.Empty : iceMovesLeft.ToString();
                 _marker.ShowOverride(count, Color.white, showAccessory: true);
             }
@@ -141,8 +151,9 @@ namespace BusJam.Game.Presentation.Views
                 _marker.ShowOwn();
             }
 
-            ColorPainter.Paint(tintRenderers, color);
             var state = new PassengerVisualState(hidden, iceMovesLeft, blocked);
+            color = _marker.TintBody(state, color); // e.g. the ice decoration makes frozen passengers icy
+            ColorPainter.Paint(tintRenderers, color);
             _marker.Apply(state); // trait looks with a decoration script (ice block, ...)
             _blocked = blocked;
             ApplyOutline();
@@ -184,9 +195,10 @@ namespace BusJam.Game.Presentation.Views
             SetInteractable(false);
             SetBlocked(false);
             transform.SetParent(seat, false);
-            transform.localPosition = Vector3.zero;
+            transform.localPosition = Vector3.up * seatedHeight;
             transform.localRotation = Quaternion.identity;
-            PlayState(IdleState);
+            // Sits if the animator has a "Sit" state, otherwise stands on the seat.
+            PlayState(HasState(SitState) ? SitState : IdleState);
         }
 
         public IEnumerator MoveAlong(IReadOnlyList<Vector3> groundPoints, Func<float> speed)
@@ -260,6 +272,20 @@ namespace BusJam.Game.Presentation.Views
         }
 
         private void OnDisable() => _shake = null;
+
+        private static Transform FindChild(Transform parent, string childName)
+        {
+            foreach (Transform child in parent)
+            {
+                if (child.name == childName) return child;
+                var found = FindChild(child, childName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private bool HasState(int stateHash) =>
+            animator != null && animator.runtimeAnimatorController != null && animator.isActiveAndEnabled && animator.HasState(0, stateHash);
 
         private void PlayState(int stateHash)
         {

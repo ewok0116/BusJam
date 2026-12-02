@@ -69,6 +69,8 @@ namespace BusJam.Game.Config
         public float cameraTopOffset = 0.35f;
         [Tooltip("Empty space kept below the board (world units) so the booster bar does not cover it.")]
         public float cameraBottomReserve = 1.6f;
+        [Tooltip("Empty space kept above the buses (world units) so the level, timer and settings badges do not cover them.")]
+        public float cameraTopReserve = 1.2f;
 
         private PassengerTypeCatalog _catalog;
 

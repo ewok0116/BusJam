@@ -91,6 +91,7 @@ namespace BusJam.Game.Bootstrap
             Board.Build(Session);
             var framed = Board.ContentBounds;
             framed.Encapsulate(new Vector3(framed.center.x, 0f, framed.min.z - Config.cameraBottomReserve));
+            framed.Encapsulate(new Vector3(framed.center.x, 0f, framed.max.z + Config.cameraTopReserve));
             CameraFitter.Fit(framed, Config.cameraPitch, Config.cameraFieldOfView,
                 Config.cameraPadding, Config.cameraTopOffset);
         }
