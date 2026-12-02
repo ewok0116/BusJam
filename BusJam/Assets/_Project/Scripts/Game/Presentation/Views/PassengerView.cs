@@ -111,6 +111,9 @@ namespace BusJam.Game.Presentation.Views
             _marker = new MarkerDisplay(transform, label, top, body, accessoryAnchor, anchorRest);
         }
 
+        /// <summary>Camera that "Face Camera" accessories turn toward. Given by BoardView (from the composition root).</summary>
+        public void SetViewCamera(Transform viewCamera) => _marker.ViewCamera = viewCamera;
+
         /// <param name="marker">Look of the passenger's trait from GameConfig (null = regular passenger).</param>
         public void Setup(int passengerId, GridPos cell, Color color, Vector3 groundPosition, bool interactable, MarkerVisual marker = null)
         {

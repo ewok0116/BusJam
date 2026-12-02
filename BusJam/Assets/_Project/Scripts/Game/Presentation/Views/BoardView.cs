@@ -25,6 +25,7 @@ namespace BusJam.Game.Presentation.Views
         private readonly AnimationQueue _animations;
         private readonly GameConfig _config;
         private readonly SceneLayout _scene;
+        private readonly Transform _viewCamera;
 
         private readonly ObjectPool<PassengerView> _passengerPool;
         private readonly ObjectPool<BusView> _busPool;
@@ -54,8 +55,10 @@ namespace BusJam.Game.Presentation.Views
         private bool _subscribed;
         private int _fillerId = -1;
 
-        public BoardView(Transform root, EventBus events, AnimationQueue animations, GameConfig config, SceneLayout scene)
+        public BoardView(Transform root, EventBus events, AnimationQueue animations, GameConfig config, SceneLayout scene,
+            Transform viewCamera = null)
         {
+            _viewCamera = viewCamera;
             _root = root;
             _events = events;
             _animations = animations;
@@ -63,7 +66,12 @@ namespace BusJam.Game.Presentation.Views
             _scene = scene;
 
             _passengerPool = new ObjectPool<PassengerView>(
-                () => Object.Instantiate(_config.passengerPrefab, _root),
+                () =>
+                {
+                    var p = Object.Instantiate(_config.passengerPrefab, _root);
+                    p.SetViewCamera(_viewCamera);
+                    return p;
+                },
                 p => p.gameObject.SetActive(true),
                 p =>
                 {
@@ -74,7 +82,12 @@ namespace BusJam.Game.Presentation.Views
                 collectionCheck: true, defaultCapacity: 48);
 
             _busPool = new ObjectPool<BusView>(
-                () => Object.Instantiate(_config.busPrefab, _root),
+                () =>
+                {
+                    var b = Object.Instantiate(_config.busPrefab, _root);
+                    b.SetViewCamera(_viewCamera);
+                    return b;
+                },
                 b => b.gameObject.SetActive(true),
                 b => b.gameObject.SetActive(false),
                 b => Object.Destroy(b.gameObject),

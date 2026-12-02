@@ -10,7 +10,7 @@ namespace BusJam.Game.Presentation.Views
     public sealed class BillboardLabel : MonoBehaviour
     {
         private TextMeshPro _text;
-        private Camera _camera;
+        private Transform _camera;
 
         public static BillboardLabel Create(Transform parent, Vector3 localPosition, float fontSize)
         {
@@ -41,11 +41,13 @@ namespace BusJam.Game.Presentation.Views
 
         public void SetColor(Color color) => _text.color = color;
 
+        /// <summary>Camera to face, handed in by the view (from the composition root).</summary>
+        public void SetCamera(Transform viewCamera) => _camera = viewCamera;
+
         private void LateUpdate()
         {
             if (!_text.enabled) return;
-            if (_camera == null) _camera = Camera.main;
-            if (_camera != null) transform.rotation = _camera.transform.rotation;
+            if (_camera != null) transform.rotation = _camera.rotation;
         }
     }
 }

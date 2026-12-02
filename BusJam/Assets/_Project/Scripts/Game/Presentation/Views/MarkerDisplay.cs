@@ -25,6 +25,19 @@ namespace BusJam.Game.Presentation.Views
 
         public MarkerVisual Marker { get; private set; }
 
+        private Transform _viewCamera;
+
+        /// <summary>Camera the label and "Face Camera" accessories turn toward (passed in, not looked up).</summary>
+        public Transform ViewCamera
+        {
+            get => _viewCamera;
+            set
+            {
+                _viewCamera = value;
+                if (_label != null) _label.SetCamera(value);
+            }
+        }
+
         /// <summary>Decoration scripts on the current accessory prefab (empty for plain models / no marker).</summary>
         public IPassengerDecoration[] Decorations => _decorations;
 
@@ -105,7 +118,7 @@ namespace BusJam.Game.Presentation.Views
             var rotation = Quaternion.Euler(marker.accessoryRotation);
             var scale = Vector3.one * (marker.accessoryScale > 0f ? marker.accessoryScale : 1f);
             var t = _accessory.transform;
-            if (marker.faceCamera) _accessory.AddComponent<FaceCameraYaw>().baseRotation = rotation;
+            if (marker.faceCamera) _accessory.AddComponent<FaceCameraYaw>().Init(ViewCamera, rotation);
             if (_anchor == null)
             {
                 t.localPosition = position;

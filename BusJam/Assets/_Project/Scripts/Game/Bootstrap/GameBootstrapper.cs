@@ -65,7 +65,7 @@ namespace BusJam.Game.Bootstrap
             var save = new SaveSystem();
 
             inputHandler.Init(cameraFitter.Camera);
-            var board = new BoardView(boardRoot, events, animationQueue, config, sceneLayout);
+            var board = new BoardView(boardRoot, events, animationQueue, config, sceneLayout, cameraFitter.Camera.transform);
 
             startScreen.Hide();
             hud.Hide();
