@@ -319,9 +319,16 @@ The level editor is a separate scene (**Bus Jam → Open Level Editor Scene**):
 | Rules | Plays the level: timer, fail conditions, boosters, save and resume | Checks the level: validation, solvability, random generation |
 | Saves | The player's progress (moves made, time left) | The level files in `Resources/Levels` |
 
+<p align="center">
+  <img src="Docs/images/40_editor_test_play.png" width="230" alt="Level 7 played from the level editor">
+  <img src="Docs/images/41_game_scene.png" width="230" alt="Level 7 in the game scene">
+</p>
+
+*The same level (Level 7) twice. Left: played from the level editor. Right: played in the game scene.*
+
 **The editor is deliberately darker than the game.** Because the editor can test-play levels with the same board
-and pieces as the game, the darker look makes it obvious at a glance that you are in the editor and not in the
-real game. Both scenes read the same `GameConfig` and the same level files, and the editor's "Save & Test Play"
+and pieces as the game, the two would otherwise look identical. The editor's darker lighting and greyer board make
+it obvious at a glance that you are in the level editor and not in the real game. Both scenes read the same `GameConfig` and the same level files, and the editor's "Save & Test Play"
 opens the level in the real game rules, so what the designer tests is exactly what the player gets.
 
 Levels are human-readable JSON files in `Resources/Levels`, which also keeps git diffs clean:
